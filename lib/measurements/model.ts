@@ -27,9 +27,19 @@ export type MeasurementDefinition = {
   method: MeasurementMethod;
 };
 
+// Ranges supplied from a reviewed measurement specification, in cm and inclusive.
+export type MeasurementRange = { minCm: number; maxCm: number };
+
+// The converter validates each configured key against the category's measurement definitions.
+export type MeasurementRanges = Partial<
+  Record<GarmentCategory, Partial<Record<MeasurementKey, MeasurementRange>>>
+>;
+
 export type MeasurementSource = {
   provider: string;
   provenance: "synthetic" | "provided_response";
+  url: string | null;
+  retrievedAt: string | null;
   declaredUnit: MeasurementUnit | null;
   verificationStatus: "unverified";
   reusePermission: "unknown";
@@ -39,6 +49,7 @@ export type MeasurementStatus =
   | "normalized"
   | "missing"
   | "invalid_value"
+  | "out_of_range"
   | "unknown_unit"
   | "unit_conflict"
   | "unmapped";
@@ -72,4 +83,6 @@ export type ProductSize = {
 export type ProductMeasurementImport = {
   product: MeasurementProduct;
   sizes: ProductSize[];
+  // Unit normalization alone is insufficient for fit comparison.
+  comparisonEligible: false;
 };

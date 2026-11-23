@@ -2,16 +2,18 @@ import type {
   GarmentCategory,
   MeasurementDefinition,
   MeasurementKey,
+  MeasurementRange,
+  MeasurementRanges,
   MeasurementUnit,
   MeasurementValue,
   ProductMeasurementImport,
   ProductSize,
 } from "./model";
 
-const categoryByType = new Map<number, GarmentCategory>([
-  [5, "short_sleeve_tshirt"],
-  [6, "pants"],
-]);
+const categoryMappings = [
+  { typeNumber: 5, typeName: "반소매티셔츠", category: "short_sleeve_tshirt" },
+  { typeNumber: 6, typeName: "바지", category: "pants" },
+] as const;
 
 const measurementsByCategory: Record<
   GarmentCategory,
@@ -47,11 +49,18 @@ export type MusinsaConversionOptions = {
   // Supply only when the source's measurement unit is independently known.
   declaredUnit?: MeasurementUnit;
   provenance: "synthetic" | "provided_response";
+  // Supply a public URL with sensitive parameters removed and the actual retrieval time.
+  sourceUrl?: string;
+  retrievedAt?: string;
+  measurementRanges?: MeasurementRanges;
 };
 
 type ConversionErrorCode =
   | "invalid_response"
+  | "invalid_options"
+  | "unsupported_measurement_range"
   | "upstream_failure"
+  | "category_mismatch"
   | "duplicate_size"
   | "duplicate_measurement";
 
@@ -90,7 +99,92 @@ function isResultMarker(value: unknown): value is string | number | boolean {
     (typeof value === "number" && Number.isFinite(value));
 }
 
+function normalizeLabel(label: string): string {
+  return label.normalize("NFKC").replace(/\s+/g, "");
+}
+
+function isPositiveNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+function validateMeasurementRanges(ranges: MeasurementRanges | undefined): ConversionFailure | undefined {
+  if (ranges === undefined) return;
+  const path = "options.measurementRanges";
+  if (!isRecord(ranges)) return failure(path, "invalid_options");
+
+  for (const [category, categoryRanges] of Object.entries(ranges)) {
+    const categoryPath = `${path}.${category}`;
+    const definitions = Object.entries(measurementsByCategory)
+      .find(([name]) => name === category)?.[1];
+    if (!definitions) return failure(categoryPath, "unsupported_measurement_range");
+    if (categoryRanges === undefined) continue;
+    if (!isRecord(categoryRanges)) return failure(categoryPath, "invalid_options");
+
+    const supportedKeys = new Set<string>(Array.from(definitions.values(), ({ key }) => key));
+    for (const [key, range] of Object.entries(categoryRanges)) {
+      const rangePath = `${categoryPath}.${key}`;
+      if (!supportedKeys.has(key)) return failure(rangePath, "unsupported_measurement_range");
+      if (range === undefined) continue;
+      if (
+        !isRecord(range) || !isPositiveNumber(range.minCm) ||
+        !isPositiveNumber(range.maxCm) || range.minCm > range.maxCm
+      ) {
+        return failure(rangePath, "invalid_options");
+      }
+    }
+  }
+}
+
+function isHttpSourceUrl(value: string): boolean {
+  if (!/^https?:\/\//i.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return url.username === "" && url.password === "";
+  } catch {
+    return false;
+  }
+}
+
+const retrievalTimestamp = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+function isRetrievalTimestamp(value: string): boolean {
+  const date = retrievalTimestamp.exec(value)?.[1];
+  if (!date || !Number.isFinite(Date.parse(value))) return false;
+  // Date.parse can roll an invalid calendar day into the following month.
+  const midnight = new Date(`${date}T00:00:00Z`);
+  return midnight.toISOString().slice(0, 10) === date;
+}
+
 const measurementLiteral = /^([+-]?(?:\d+(?:\.\d+)?|\.\d+))(?:\s*(cm|in|inch))?$/i;
+const centimetersPerInch = 2.54;
+
+function decimalParts(value: number) {
+  const [mantissa, exponent = "0"] = value.toString().split("e");
+  const [integer, fraction = ""] = mantissa.split(".");
+  return {
+    coefficient: BigInt(integer + fraction),
+    exponent: Number(exponent) - fraction.length,
+  };
+}
+
+function isOutsideRange(value: number, unit: MeasurementUnit, range: MeasurementRange): boolean {
+  if (unit !== "inch") return value < range.minCm || value > range.maxCm;
+
+  // Compare the decimal values exactly on a common integer scale.
+  const inches = decimalParts(value);
+  const factor = decimalParts(centimetersPerInch);
+  const minimum = decimalParts(range.minCm);
+  const maximum = decimalParts(range.maxCm);
+  const cmExponent = inches.exponent + factor.exponent;
+  const commonExponent = Math.min(cmExponent, minimum.exponent, maximum.exponent);
+  const scale = (exponent: number) => BigInt(10) ** BigInt(exponent - commonExponent);
+  const centimeters = inches.coefficient * factor.coefficient * scale(cmExponent);
+
+  return (
+    centimeters < minimum.coefficient * scale(minimum.exponent) ||
+    centimeters > maximum.coefficient * scale(maximum.exponent)
+  );
+}
 
 function convertMeasurement(
   rawLabel: string,
@@ -98,6 +192,7 @@ function convertMeasurement(
   sequence: number | null,
   definition: MeasurementDefinition | undefined,
   declaredUnit: MeasurementUnit | undefined,
+  range: MeasurementRange | undefined,
 ): MeasurementValue {
   const literal = typeof value === "string"
     ? value.normalize("NFKC").trim().match(measurementLiteral)
@@ -125,7 +220,7 @@ function convertMeasurement(
   }
 
   const numericValue = typeof value === "number" ? value : Number(literal?.[1]);
-  if (!Number.isFinite(numericValue) || numericValue <= 0) {
+  if (!isPositiveNumber(numericValue)) {
     return { ...measurement, status: "invalid_value" };
   }
   if (explicitUnit && declaredUnit && explicitUnit !== declaredUnit) {
@@ -134,13 +229,19 @@ function convertMeasurement(
   if (!definition) return { ...measurement, status: "unmapped" };
   if (!rawUnit) return { ...measurement, status: "unknown_unit" };
 
-  const normalizedCm = rawUnit === "inch" ? numericValue * 2.54 : numericValue;
+  const normalizedCm = rawUnit === "inch" ? numericValue * centimetersPerInch : numericValue;
   if (!Number.isFinite(normalizedCm)) return { ...measurement, status: "invalid_value" };
+  if (range && isOutsideRange(numericValue, rawUnit, range)) {
+    return { ...measurement, status: "out_of_range" };
+  }
 
   return { ...measurement, normalizedCm, status: "normalized" };
 }
 
-/** Converts an already parsed, caller-provided payload without fetching anything. */
+/**
+ * Converts a caller-provided payload offline. An empty sizes array preserves
+ * the product metadata and yields zero sizes. Comparison requires verification.
+ */
 export function convertMusinsaActualSize(
   response: unknown,
   options: MusinsaConversionOptions,
@@ -157,8 +258,26 @@ export function convertMusinsaActualSize(
   if (!isNonBlankString(data.typeName)) return failure("data.typeName");
   if (!Array.isArray(data.sizes)) return failure("data.sizes");
 
-  const category = categoryByType.get(data.typeNumber) ?? null;
+  const typeName = normalizeLabel(data.typeName);
+  const byTypeNumber = categoryMappings.find((entry) => entry.typeNumber === data.typeNumber);
+  const byTypeName = categoryMappings.find((entry) => entry.typeName === typeName);
+  if (byTypeNumber && byTypeName && byTypeNumber.category !== byTypeName.category) {
+    return failure("data.typeName", "category_mismatch");
+  }
+
+  const { sourceUrl, retrievedAt, measurementRanges } = options;
+  if (sourceUrl !== undefined && !isHttpSourceUrl(sourceUrl)) {
+    return failure("options.sourceUrl", "invalid_options");
+  }
+  if (retrievedAt !== undefined && !isRetrievalTimestamp(retrievedAt)) {
+    return failure("options.retrievedAt", "invalid_options");
+  }
+  const rangeError = validateMeasurementRanges(measurementRanges);
+  if (rangeError) return rangeError;
+
+  const category = byTypeNumber?.typeName === typeName ? byTypeNumber.category : null;
   const definitions = category ? measurementsByCategory[category] : undefined;
+  const categoryRanges = category ? measurementRanges?.[category] : undefined;
   const sizeLabels = new Set<string>();
   const sizes: ProductSize[] = [];
 
@@ -174,6 +293,7 @@ export function convertMusinsaActualSize(
     if (sizeLabels.has(sizeKey)) return failure(`${path}.name`, "duplicate_size");
     sizeLabels.add(sizeKey);
 
+    const measurementLabels = new Set<string>();
     const measurementKeys = new Set<MeasurementKey>();
     const measurements: MeasurementValue[] = [];
     for (const [itemIndex, entry] of size.items.entries()) {
@@ -183,14 +303,13 @@ export function convertMusinsaActualSize(
       if (!isNonBlankString(item.name)) return failure(`${itemPath}.name`);
       if (!isOptionalSequence(item.sequence)) return failure(`${itemPath}.sequence`);
 
-      const labelKey = item.name.normalize("NFKC").replace(/\s+/g, "");
+      const labelKey = normalizeLabel(item.name);
       const definition = definitions?.get(labelKey);
-      if (definition) {
-        if (measurementKeys.has(definition.key)) {
-          return failure(`${itemPath}.name`, "duplicate_measurement");
-        }
-        measurementKeys.add(definition.key);
+      if (measurementLabels.has(labelKey) || (definition && measurementKeys.has(definition.key))) {
+        return failure(`${itemPath}.name`, "duplicate_measurement");
       }
+      measurementLabels.add(labelKey);
+      if (definition) measurementKeys.add(definition.key);
 
       // Only the named garment measurement is used. Other provider fields are ignored.
       measurements.push(convertMeasurement(
@@ -199,6 +318,7 @@ export function convertMusinsaActualSize(
         item.sequence ?? null,
         definition,
         options.declaredUnit,
+        definition ? categoryRanges?.[definition.key] : undefined,
       ));
     }
 
@@ -219,11 +339,14 @@ export function convertMusinsaActualSize(
       source: {
         provider: "musinsa",
         provenance: options.provenance,
+        url: sourceUrl ?? null,
+        retrievedAt: retrievedAt ?? null,
         declaredUnit: options.declaredUnit ?? null,
         verificationStatus: "unverified",
         reusePermission: "unknown",
       },
     },
     sizes,
+    comparisonEligible: false,
   };
 }

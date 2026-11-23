@@ -332,3 +332,289 @@ test("recommendSizeRange 내용은 변환 결과에 영향을 주지 않는다",
   assert.ok(baseline.ok);
   assert.deepEqual(convertMusinsaActualSize(variant, syntheticOptions), baseline);
 });
+
+test("카테고리 명칭의 공백과 유니코드 표기 차이를 허용한다", () => {
+  const typeName = " 반소매　티셔츠 ".normalize("NFD");
+  const response = syntheticResponse(5, typeName, syntheticShirt.data.sizes);
+  const result = convertMusinsaActualSize(response, { ...syntheticOptions, declaredUnit: "cm" });
+
+  assert.ok(result.ok);
+  assert.equal(result.product.category, "short_sleeve_tshirt");
+  assert.equal(result.product.sourceCategory.typeName, typeName);
+  assert.equal(result.sizes[0].measurements[0].normalizedCm, 68.5);
+});
+
+test("확인된 카테고리 번호와 다른 확인된 명칭이 오면 오류를 반환한다", () => {
+  for (const response of [
+    syntheticResponse(5, " 바지 ", syntheticShirt.data.sizes),
+    syntheticResponse(6, "반소매 티셔츠", syntheticPants.data.sizes),
+  ]) {
+    assert.deepEqual(convertMusinsaActualSize(response, syntheticOptions), {
+      ok: false,
+      error: { code: "category_mismatch", path: "data.typeName" },
+    });
+  }
+});
+
+test("번호나 명칭 한쪽만 일치하면 카테고리를 미확정 상태로 둔다", () => {
+  const sizes = [{ name: "M", items: [{ name: "총장", value: "60 cm" }] }];
+  for (const response of [
+    syntheticResponse(5, "티셔츠", sizes),
+    syntheticResponse(9001, "바지", sizes),
+  ]) {
+    const result = convertMusinsaActualSize(response, syntheticOptions);
+
+    assert.ok(result.ok);
+    assert.equal(result.product.category, null);
+    assert.deepEqual(result.product.sourceCategory, {
+      typeNumber: response.data.typeNumber,
+      typeName: response.data.typeName,
+    });
+    const [measurement] = result.sizes[0].measurements;
+    assert.equal(measurement.key, null);
+    assert.equal(measurement.rawValue, "60 cm");
+    assert.equal(measurement.normalizedCm, null);
+    assert.equal(measurement.status, "unmapped");
+    assert.equal(result.comparisonEligible, false);
+  }
+});
+
+test("미매핑 라벨의 중복도 사이즈별로 검사한다", () => {
+  const items = [
+    { name: "추가 치수", value: "40 cm" },
+    { name: "다른 치수", value: "41 cm" },
+  ];
+  const separateSizes = syntheticResponse(5, "반소매티셔츠", [
+    { name: "M", items },
+    { name: "L", items },
+  ]);
+  assert.ok(convertMusinsaActualSize(separateSizes, syntheticOptions).ok);
+
+  for (const type of [{ number: 5, name: "반소매티셔츠" }, { number: 9001, name: "미지원" }]) {
+    for (const label of ["추가 치수", " 추가치수 ".normalize("NFD")]) {
+      const response = syntheticResponse(type.number, type.name, [
+        { name: "M", items: [...items, { name: label, value: "42 cm" }] },
+      ]);
+      assert.deepEqual(convertMusinsaActualSize(response, syntheticOptions), {
+        ok: false,
+        error: { code: "duplicate_measurement", path: "data.sizes[0].items[2].name" },
+      });
+    }
+  }
+});
+
+test("원본 라벨이 달라도 같은 측정 키에 매핑되는 중복은 계속 거부한다", () => {
+  const response = syntheticResponse(6, "바지", [
+    {
+      name: "M",
+      items: [
+        { name: "인심", value: "72 cm" },
+        { name: "인심길이", value: "74 cm" },
+      ],
+    },
+  ]);
+  assert.deepEqual(convertMusinsaActualSize(response, syntheticOptions), {
+    ok: false,
+    error: { code: "duplicate_measurement", path: "data.sizes[0].items[1].name" },
+  });
+});
+
+test("검증 범위가 없어도 수치가 핏 비교 자격을 얻지 않는다", () => {
+  const response = syntheticResponse(5, "반소매티셔츠", [
+    {
+      name: "M",
+      items: [
+        { name: "총장", value: 1_000_000 },
+        { name: "가슴단면", value: 0.00001 },
+      ],
+    },
+  ]);
+  const result = convertMusinsaActualSize(response, { ...syntheticOptions, declaredUnit: "cm" });
+
+  assert.ok(result.ok);
+  assert.equal(result.product.source.verificationStatus, "unverified");
+  assert.equal(result.comparisonEligible, false);
+  assert.deepEqual(
+    result.sizes[0].measurements.map(({ normalizedCm }) => normalizedCm),
+    [1_000_000, 0.00001],
+  );
+});
+
+test("제공된 범위를 cm로 환산한 값에 적용하고 경계값을 포함한다", () => {
+  const response = syntheticResponse(5, "반소매티셔츠", [
+    { name: "XS", items: [{ name: "총장", value: "0.00001 cm" }] },
+    { name: "S", items: [{ name: "총장", value: "50 cm" }] },
+    { name: "M", items: [{ name: "총장", value: "25 inch" }] },
+    { name: "L", items: [{ name: "총장", value: "1000000 cm" }] },
+  ]);
+  const result = convertMusinsaActualSize(response, {
+    ...syntheticOptions,
+    measurementRanges: { short_sleeve_tshirt: { body_length: { minCm: 50, maxCm: 63.5 } } },
+  });
+
+  assert.ok(result.ok);
+  assert.equal(result.comparisonEligible, false);
+  assert.deepEqual(
+    result.sizes.map(({ measurements: [{ status, normalizedCm }] }) => [status, normalizedCm]),
+    [["out_of_range", null], ["normalized", 50], ["normalized", 63.5], ["out_of_range", null]],
+  );
+  assert.equal(result.sizes[3].measurements[0].rawValue, "1000000 cm");
+});
+
+test("유한한 양수의 순서가 올바른 범위만 허용한다", () => {
+  for (const range of [
+    { minCm: 70, maxCm: 50 },
+    { minCm: 0, maxCm: 50 },
+    { minCm: NaN, maxCm: 50 },
+    { minCm: 1, maxCm: Infinity },
+  ]) {
+    assert.deepEqual(
+      convertMusinsaActualSize(syntheticShirt, {
+        ...syntheticOptions,
+        measurementRanges: { short_sleeve_tshirt: { body_length: range } },
+      }),
+      { ok: false, error: { code: "invalid_options", path: "options.measurementRanges.short_sleeve_tshirt.body_length" } },
+    );
+  }
+});
+
+test("cm와 inch의 동등한 하한과 상한을 포함하고 바로 바깥 값은 제외한다", () => {
+  const cases = [
+    ["41.148 cm", "normalized", 41.148],
+    ["16.2 inch", "normalized", 16.2 * 2.54],
+    ["41.91 cm", "normalized", 41.91],
+    ["16.5 inch", "normalized", 16.5 * 2.54],
+    ["41.147999999999996 cm", "out_of_range", null],
+    ["16.199999999999996 inch", "out_of_range", null],
+    ["41.910000000000004 cm", "out_of_range", null],
+    ["16.500000000000004 inch", "out_of_range", null],
+  ] as const;
+  const response = syntheticResponse(5, "반소매티셔츠", cases.map(([value], index) => ({
+    name: String(index),
+    items: [{ name: "총장", value }],
+  })));
+  const result = convertMusinsaActualSize(response, {
+    ...syntheticOptions,
+    measurementRanges: { short_sleeve_tshirt: { body_length: { minCm: 41.148, maxCm: 41.91 } } },
+  });
+
+  assert.ok(result.ok);
+  assert.deepEqual(
+    result.sizes.map(({ measurements: [{ rawValue, status, normalizedCm }] }) => (
+      [rawValue, status, normalizedCm]
+    )),
+    cases,
+  );
+});
+
+test("지수 표기의 숫자에도 inch와 cm의 포함 경계를 적용한다", () => {
+  const value = 2.5e-7;
+  const boundaryCm = 6.35e-7;
+  const response = syntheticResponse(5, "반소매티셔츠", [
+    { name: "M", items: [{ name: "총장", value }] },
+  ]);
+  const result = convertMusinsaActualSize(response, {
+    ...syntheticOptions,
+    declaredUnit: "inch",
+    measurementRanges: {
+      short_sleeve_tshirt: { body_length: { minCm: boundaryCm, maxCm: boundaryCm } },
+    },
+  });
+
+  assert.ok(result.ok);
+  const [measurement] = result.sizes[0].measurements;
+  assert.equal(measurement.status, "normalized");
+  assert.equal(measurement.rawValue, value);
+  assert.equal(measurement.normalizedCm, value * 2.54);
+});
+
+test("카테고리별로 정의된 범위를 입력 카테고리에만 적용한다", () => {
+  const options = {
+    ...syntheticOptions,
+    declaredUnit: "cm",
+    measurementRanges: {
+      short_sleeve_tshirt: { body_length: { minCm: 65, maxCm: 69 } },
+      pants: {
+        waist_flat_width: { minCm: 40, maxCm: 41 },
+        rise: { minCm: 25, maxCm: 28 },
+      },
+    },
+  } as const;
+  const shirt = convertMusinsaActualSize(syntheticShirt, options);
+  const pants = convertMusinsaActualSize(syntheticPants, options);
+
+  assert.ok(shirt.ok);
+  assert.ok(pants.ok);
+  assert.equal(shirt.sizes[0].measurements[0].normalizedCm, 68.5);
+  assert.equal(shirt.sizes[1].measurements[0].status, "out_of_range");
+  assert.equal(pants.sizes[0].measurements[0].normalizedCm, 40.5);
+  assert.equal(pants.sizes[0].measurements[1].normalizedCm, 81);
+  assert.equal(pants.sizes[0].measurements[2].status, "out_of_range");
+});
+
+test("지원하지 않는 범위 설정은 현재 조회 카테고리와 무관하게 오류를 반환한다", () => {
+  const range = { minCm: 40, maxCm: 80 };
+  const validShirtRange = { body_length: range };
+  const cases = [
+    [{ short_sleeve_tshirt: { pants_length: range } }, "short_sleeve_tshirt.pants_length"],
+    [{ short_sleeve_tshirt: validShirtRange, pants: { body_length: range } }, "pants.body_length"],
+    [{ short_sleeve_tshirt: { ...validShirtRange, shoulder_length: range } }, "short_sleeve_tshirt.shoulder_length"],
+    [{ short_sleeve_tshirt: validShirtRange, outerwear: {} }, "outerwear"],
+  ] as const;
+
+  for (const [measurementRanges, path] of cases) {
+    assert.deepEqual(convertMusinsaActualSize(syntheticShirt, { ...syntheticOptions, measurementRanges }), {
+      ok: false,
+      error: { code: "unsupported_measurement_range", path: `options.measurementRanges.${path}` },
+    });
+  }
+});
+
+test("빈 사이즈 배열은 유효한 상품 메타데이터와 비교 불가 상태를 반환한다", () => {
+  const result = convertMusinsaActualSize(syntheticResponse(6, "바지", []), syntheticOptions);
+
+  assert.ok(result.ok);
+  assert.equal(result.product.externalId, syntheticOptions.productId);
+  assert.equal(result.product.category, "pants");
+  assert.deepEqual(result.sizes, []);
+  assert.equal(result.comparisonEligible, false);
+});
+
+test("출처 URL과 조회 시각은 호출자가 제공한 값만 기록한다", () => {
+  const response = {
+    ...syntheticShirt,
+    data: {
+      ...syntheticShirt.data,
+      sourceUrl: "https://example.invalid/unconfirmed",
+      retrievedAt: "2026-01-01T01:00:00Z",
+    },
+  };
+  const missing = convertMusinsaActualSize(response, syntheticOptions);
+  assert.ok(missing.ok);
+  assert.equal(missing.product.source.url, null);
+  assert.equal(missing.product.source.retrievedAt, null);
+
+  const sourceUrl = "https://example.invalid/size-table";
+  const retrievedAt = "2026-01-02T10:00:00+09:00";
+  const supplied = convertMusinsaActualSize(response, { ...syntheticOptions, sourceUrl, retrievedAt });
+  assert.ok(supplied.ok);
+  assert.equal(supplied.product.source.url, sourceUrl);
+  assert.equal(supplied.product.source.retrievedAt, retrievedAt);
+  assert.equal(supplied.product.source.verificationStatus, "unverified");
+  assert.equal(supplied.product.source.reusePermission, "unknown");
+});
+
+test("형식이 잘못된 출처 URL과 조회 시각을 거부한다", () => {
+  for (const sourceUrl of ["/size-table", "ftp://example.invalid/table", "https://user@example.invalid/table"]) {
+    assert.deepEqual(convertMusinsaActualSize(syntheticShirt, { ...syntheticOptions, sourceUrl }), {
+      ok: false,
+      error: { code: "invalid_options", path: "options.sourceUrl" },
+    });
+  }
+  for (const retrievedAt of ["2026-02-30T10:00:00Z", "2026-01-02T10:00:00"]) {
+    assert.deepEqual(convertMusinsaActualSize(syntheticShirt, { ...syntheticOptions, retrievedAt }), {
+      ok: false,
+      error: { code: "invalid_options", path: "options.retrievedAt" },
+    });
+  }
+});
