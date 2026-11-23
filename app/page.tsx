@@ -1,23 +1,19 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useSyncExternalStore } from "react";
+import {
+  createProductStore,
+  productMeasurementKeys,
+  type MeasurementKey,
+  type Product,
+} from "../lib/product-storage";
 
 type Unit = "cm" | "inch";
 
-type MeasurementKey =
-  | "waist"
-  | "hip"
-  | "thigh"
-  | "rise"
-  | "hem"
-  | "length";
-
-type Product = {
-  id: number;
-  name: string;
-  brand: string;
-  price: number;
-  measurements: Record<MeasurementKey, number>;
+const productStorageErrors = {
+  invalid_json: "저장된 상품 데이터를 읽을 수 없어 상품 등록이 차단되었습니다. 저장 원본은 보존됩니다.",
+  invalid_products: "저장된 상품 데이터의 형식이 올바르지 않아 상품 등록이 차단되었습니다. 저장 원본은 보존됩니다.",
+  read_failed: "브라우저 저장소를 읽을 수 없어 상품 등록이 차단되었습니다. 저장소 사용이 가능해진 뒤 새로고침해 주세요.",
 };
 
 const measurementFields: {
@@ -283,134 +279,20 @@ export default function Home() {
   const [searched, setSearched] = useState(false);
 
   const [error, setError] = useState("");
-// 직접 등록한 상품 데이터
-const [customProducts, setCustomProducts] = useState<Product[]>([]);
-
-// 브라우저 데이터 로딩 완료 여부
-const [storageLoaded, setStorageLoaded] = useState(false);
-
-// 상품 등록 폼
-const [newProduct, setNewProduct] = useState({
-  name: "",
-  brand: "",
-  price: "",
-  waist: "",
-  hip: "",
-  thigh: "",
-  rise: "",
-  hem: "",
-  length: "",
-});
-// 저장된 상품 불러오기
-useEffect(() => {
-  const savedProducts = localStorage.getItem("fitmatch-products");
-
-  if (savedProducts) {
-    try {
-      setCustomProducts(JSON.parse(savedProducts));
-    } catch {
-      console.error("상품 데이터를 불러오지 못했습니다.");
-    }
-  }
-
-  setStorageLoaded(true);
-}, []);
-
-// 상품 변경 시 자동 저장
-useEffect(() => {
-  if (!storageLoaded) return;
-
-  localStorage.setItem(
-    "fitmatch-products",
-    JSON.stringify(customProducts)
+  const [registrationError, setRegistrationError] = useState("");
+  const [productStore] = useState(() => createProductStore(() => window.localStorage));
+  const storageSnapshot = useSyncExternalStore(
+    productStore.subscribe,
+    productStore.getSnapshot,
+    productStore.getServerSnapshot
   );
-}, [customProducts, storageLoaded]);
-// 브라우저에 저장된 상품 불러오기
-useEffect(() => {
-  const savedProducts = localStorage.getItem("fitmatch-products");
+  const customProducts = storageSnapshot.products;
+  const registrationMessage = storageSnapshot.status === "blocked"
+    ? productStorageErrors[storageSnapshot.reason]
+    : registrationError;
 
-  if (savedProducts) {
-    try {
-      setCustomProducts(JSON.parse(savedProducts));
-    } catch {
-      console.error("저장된 상품 데이터를 불러오지 못했습니다.");
-    }
-  }
-
-  setStorageLoaded(true);
-}, []);
-
-// 상품 데이터가 변경되면 저장
-useEffect(() => {
-  if (!storageLoaded) return;
-
-  localStorage.setItem(
-    "fitmatch-products",
-    JSON.stringify(customProducts)
-  );
-}, [customProducts, storageLoaded]);
-  function handleInputChange(
-    key: MeasurementKey,
-    value: string
-  ) {
-    setInputs((previous) => ({
-      ...previous,
-      [key]: value,
-    }));
-  }
-function handleAddProduct() {
-  if (
-    !newProduct.name.trim() ||
-    !newProduct.brand.trim() ||
-    !newProduct.price
-  ) {
-    setError("상품명, 브랜드명, 가격을 입력해주세요.");
-    return;
-  }
-
-  const measurementKeys: MeasurementKey[] = [
-    "waist",
-    "hip",
-    "thigh",
-    "rise",
-    "hem",
-    "length",
-  ];
-
-  const measurements: Record<MeasurementKey, number> = {
-    waist: Number(newProduct.waist),
-    hip: Number(newProduct.hip),
-    thigh: Number(newProduct.thigh),
-    rise: Number(newProduct.rise),
-    hem: Number(newProduct.hem),
-    length: Number(newProduct.length),
-  };
-
-  const invalid = measurementKeys.some(
-    (key) =>
-      !Number.isFinite(measurements[key]) ||
-      measurements[key] <= 0
-  );
-
-  if (invalid) {
-    setError("모든 실측값을 0보다 큰 숫자로 입력해주세요.");
-    return;
-  }
-
-  const product: Product = {
-    id: Date.now(),
-    name: newProduct.name.trim(),
-    brand: newProduct.brand.trim(),
-    price: Number(newProduct.price),
-    measurements,
-  };
-
-  setCustomProducts((previous) => [
-    ...previous,
-    product,
-  ]);
-
-  setNewProduct({
+  // 상품 등록 폼
+  const [newProduct, setNewProduct] = useState({
     name: "",
     brand: "",
     price: "",
@@ -422,10 +304,73 @@ function handleAddProduct() {
     length: "",
   });
 
-  setError("");
+  function handleInputChange(
+    key: MeasurementKey,
+    value: string
+  ) {
+    setInputs((previous) => ({
+      ...previous,
+      [key]: value,
+    }));
+  }
+  function handleAddProduct() {
+    if (
+      !newProduct.name.trim() ||
+      !newProduct.brand.trim() ||
+      !newProduct.price
+    ) {
+      setRegistrationError("상품명, 브랜드명, 가격을 입력해주세요.");
+      return;
+    }
 
-  alert("상품이 등록되었습니다!");
-}
+    const measurements: Record<MeasurementKey, number> = {
+      waist: Number(newProduct.waist),
+      hip: Number(newProduct.hip),
+      thigh: Number(newProduct.thigh),
+      rise: Number(newProduct.rise),
+      hem: Number(newProduct.hem),
+      length: Number(newProduct.length),
+    };
+    const invalid = productMeasurementKeys.some(
+      (key) => !Number.isFinite(measurements[key]) || measurements[key] <= 0
+    );
+    if (invalid) {
+      setRegistrationError("모든 실측값을 0보다 큰 숫자로 입력해주세요.");
+      return;
+    }
+
+    const result = productStore.addProduct({
+      id: Date.now(),
+      name: newProduct.name.trim(),
+      brand: newProduct.brand.trim(),
+      price: Number(newProduct.price),
+      measurements,
+    });
+    if (result === "invalid_product") {
+      setRegistrationError("저장할 상품 정보가 올바르지 않습니다. 입력값을 확인해주세요.");
+      return;
+    }
+    if (result === "write_failed") {
+      setRegistrationError("상품을 저장하지 못했습니다. 브라우저 저장소를 확인한 뒤 다시 시도해주세요.");
+      return;
+    }
+    if (result === "blocked") return;
+
+    setNewProduct({
+      name: "",
+      brand: "",
+      price: "",
+      waist: "",
+      hip: "",
+      thigh: "",
+      rise: "",
+      hem: "",
+      length: "",
+    });
+
+    setRegistrationError("");
+    alert("상품이 등록되었습니다!");
+  }
   function handleUnitChange(newUnit: Unit) {
     if (newUnit === unit) return;
 
@@ -798,8 +743,15 @@ const calculatedResults = allProducts.map((product) => {
       단면 기준입니다.
     </div>
 
+    {registrationMessage && (
+      <div role="alert" className="mt-4 rounded-lg bg-red-50 p-4 text-sm text-red-600">
+        {registrationMessage}
+      </div>
+    )}
+
     <button
       onClick={handleAddProduct}
+      disabled={storageSnapshot.status !== "ready"}
       className="mt-6 w-full rounded-xl bg-black py-4 font-semibold text-white transition hover:bg-gray-800"
     >
       상품 등록하기
