@@ -1,4 +1,5 @@
 const productStorageKey = "fitmatch-products";
+const productWriteLock = "fitmatch-products:write";
 
 export const productMeasurementKeys = [
   "waist",
@@ -11,15 +12,20 @@ export const productMeasurementKeys = [
 
 export type MeasurementKey = (typeof productMeasurementKeys)[number];
 
-export type Product = {
-  id: number;
+export type ProductDraft = {
   name: string;
   brand: string;
   price: number;
   measurements: Record<MeasurementKey, number>;
 };
 
+export type Product = ProductDraft & { id: number };
+
 type StorageAccess = Pick<Storage, "getItem" | "setItem">;
+
+export type ProductWriteLocks = {
+  request<T>(name: string, options: { mode: "exclusive" }, callback: () => T): Promise<T>;
+};
 
 type LoadedSnapshot =
   | { status: "ready"; products: readonly Product[] }
@@ -43,11 +49,10 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
-function isProduct(value: unknown): value is Product {
+function isProductDraft(value: unknown): value is ProductDraft {
   if (!isRecord(value)) return false;
-  const { id, name, brand, price, measurements } = value;
+  const { name, brand, price, measurements } = value;
   return (
-    isFiniteNumber(id) &&
     typeof name === "string" && name.trim() !== "" &&
     typeof brand === "string" && brand.trim() !== "" &&
     isFiniteNumber(price) &&
@@ -57,6 +62,10 @@ function isProduct(value: unknown): value is Product {
       return isFiniteNumber(amount) && amount > 0;
     })
   );
+}
+
+function isProduct(value: unknown): value is Product {
+  return isRecord(value) && isFiniteNumber(value.id) && isProductDraft(value);
 }
 
 function decodeProducts(raw: string | null): LoadedSnapshot {
@@ -80,9 +89,17 @@ function decodeProducts(raw: string | null): LoadedSnapshot {
   return { status: "ready", products };
 }
 
-type SaveResult = "saved" | "blocked" | "invalid_product" | "write_failed";
+type LockedSaveOutcome =
+  | { result: "saved" | "blocked" | "write_failed"; snapshot: LoadedSnapshot }
+  | { result: "id_unavailable" };
 
-export function createProductStore(getStorage: () => StorageAccess) {
+type SaveResult = LockedSaveOutcome["result"] | "invalid_product" | "lock_unavailable" | "lock_failed";
+
+export function createProductStore(
+  getStorage: () => StorageAccess,
+  getLocks: () => ProductWriteLocks | undefined,
+  now: () => number = Date.now
+) {
   let snapshot: ProductSnapshot = initialSnapshot;
   const listeners = new Set<() => void>();
 
@@ -103,6 +120,29 @@ export function createProductStore(getStorage: () => StorageAccess) {
     }
   }
 
+  function saveUnderLock(draft: ProductDraft): LockedSaveOutcome {
+    const latest = read();
+    if (!latest.storage || latest.snapshot.status === "blocked") {
+      return { result: "blocked", snapshot: latest.snapshot };
+    }
+
+    const existingIds = new Set(latest.snapshot.products.map((product) => product.id));
+    let id = now();
+    while (Number.isSafeInteger(id) && existingIds.has(id)) {
+      id += 1;
+    }
+    if (!Number.isSafeInteger(id)) return { result: "id_unavailable" };
+
+    const products = [...latest.snapshot.products, { ...draft, id }];
+    try {
+      latest.storage.setItem(productStorageKey, JSON.stringify(products));
+    } catch {
+      return { result: "write_failed", snapshot: latest.snapshot };
+    }
+
+    return { result: "saved", snapshot: { status: "ready", products } };
+  }
+
   return {
     getSnapshot: () => snapshot,
     getServerSnapshot: () => initialSnapshot,
@@ -113,27 +153,21 @@ export function createProductStore(getStorage: () => StorageAccess) {
         listeners.delete(listener);
       };
     },
-    addProduct(product: Product): SaveResult {
+    async addProduct(draft: ProductDraft): Promise<SaveResult> {
       if (snapshot.status !== "ready") return "blocked";
-      if (!isProduct(product)) return "invalid_product";
+      if (!isProductDraft(draft)) return "invalid_product";
 
-      // Refresh before appending. A localStorage read and write are separate operations.
-      const latest = read();
-      if (!latest.storage || latest.snapshot.status === "blocked") {
-        publish(latest.snapshot);
-        return "blocked";
-      }
-
-      const products = [...latest.snapshot.products, product];
+      let outcome: LockedSaveOutcome;
       try {
-        latest.storage.setItem(productStorageKey, JSON.stringify(products));
+        const locks = getLocks();
+        if (typeof locks?.request !== "function") return "lock_unavailable";
+        outcome = await locks.request(productWriteLock, { mode: "exclusive" }, () => saveUnderLock(draft));
       } catch {
-        publish(latest.snapshot);
-        return "write_failed";
+        return "lock_failed";
       }
 
-      publish({ status: "ready", products });
-      return "saved";
+      if ("snapshot" in outcome) publish(outcome.snapshot);
+      return outcome.result;
     },
   };
 }
