@@ -407,12 +407,61 @@ test("구분할 수 있는 숫자 ID를 확보하지 못하면 원문을 보존�
   }
 });
 
-test("비유한 값이 든 상품을 JSON으로 저장하지 않는다", async () => {
-  const io = memoryStorage();
-  const store = openStore(() => io.storage);
+test("가격 0과 유한한 소수 가격을 등록하고 그대로 복원한다", async () => {
+  for (const price of [0, 49000.125]) {
+    const io = memoryStorage();
+    const store = openStore(() => io.storage);
 
-  assert.equal(await store.addProduct({ ...newProductDraft, price: Infinity }), "invalid_product");
+    assert.equal(await store.addProduct({ ...newProductDraft, price }), "saved");
+    assert.equal(io.writes, 1);
+    assert.deepEqual(openStore(() => io.storage).getSnapshot(), {
+      status: "ready",
+      products: [{ ...newProduct, price }],
+    });
+  }
+});
+
+test("새 상품의 음수와 비유한 가격은 잠금 요청과 저장 전에 거부한다", async () => {
+  const io = memoryStorage();
+  const locks = memoryLocks();
+  const store = openStore(() => io.storage, () => locks.api);
+
+  for (const price of [-1, NaN, Infinity, -Infinity]) {
+    assert.equal(await store.addProduct({ ...newProductDraft, price }), "invalid_product");
+  }
+
   assert.deepEqual(store.getSnapshot(), { status: "ready", products: [] });
+  assert.equal(locks.requests, 0);
   assert.equal(io.raw, null);
   assert.equal(io.writes, 0);
+});
+
+test("잠금 대기 중 요청 객체의 가격이 바뀌어도 검증한 가격을 저장한다", async () => {
+  const io = memoryStorage();
+  const locks = memoryLocks();
+  const store = openStore(() => io.storage, () => locks.api);
+  const draft = { ...newProductDraft, price: 0 };
+
+  const save = store.addProduct(draft);
+  assert.equal(locks.requests, 1);
+  assert.equal(io.writes, 0);
+  draft.price = -1;
+
+  assert.equal(await save, "saved");
+  assert.deepEqual(JSON.parse(io.raw!), [{ ...newProduct, price: 0 }]);
+});
+
+test("이전 버전에서 저장한 유한한 음수 가격과 숫자 ID를 보존한다", async () => {
+  const legacyProduct = { ...existingProduct, price: -100 };
+  const raw = JSON.stringify([legacyProduct], null, 2);
+  const io = memoryStorage(raw);
+  const store = openStore(() => io.storage);
+
+  assert.deepEqual(store.getSnapshot(), { status: "ready", products: [legacyProduct] });
+  assert.equal(io.raw, raw);
+  assert.equal(io.writes, 0);
+
+  assert.equal(await store.addProduct(newProductDraft), "saved");
+  assert.deepEqual(JSON.parse(io.raw!), [legacyProduct, newProduct]);
+  assert.equal(io.writes, 1);
 });

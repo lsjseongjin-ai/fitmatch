@@ -13,6 +13,7 @@ import {
 } from "../lib/product-search";
 import {
   createProductStore,
+  isValidRegistrationPrice,
   productMeasurementKeys,
   type MeasurementKey,
   type Product,
@@ -30,11 +31,24 @@ const productStorageErrors = {
 };
 
 const registrationSaveErrors = {
-  invalid_product: "저장할 상품 정보가 올바르지 않습니다. 입력값을 확인해주세요.",
   write_failed: "상품을 저장하지 못했습니다. 브라우저 저장소를 확인한 뒤 다시 시도해주세요.",
   lock_unavailable: "이 브라우저 환경에서는 안전한 동시 저장을 지원하지 않아 상품을 등록할 수 없습니다.",
   lock_failed: "상품 저장 잠금을 얻지 못했습니다. 다시 시도해주세요.",
   id_unavailable: "새 상품 ID를 할당하지 못했습니다. 다시 시도해주세요.",
+};
+
+type RegistrationError = { kind: "validation" | "storage"; message: string };
+
+const emptyRegistrationForm = {
+  name: "",
+  brand: "",
+  price: "",
+  waist: "",
+  hip: "",
+  thigh: "",
+  rise: "",
+  hem: "",
+  length: "",
 };
 
 const measurementFields: {
@@ -205,9 +219,11 @@ export default function Home() {
   const searchFields = useRef<HTMLDivElement>(null);
   const [searchAttempt, setSearchAttempt] = useState<SearchAttempt | null>(null);
   const searchError = searchAttempt?.status === "error" ? searchErrors[searchAttempt.reason] : "";
-  const [registrationError, setRegistrationError] = useState("");
+  const [registrationError, setRegistrationError] = useState<RegistrationError | null>(null);
   const [isRegistering, setIsRegistering] = useState(false);
   const registrationPending = useRef(false);
+  const registrationFields = useRef<HTMLDivElement>(null);
+  const registrationPriceField = useRef<HTMLInputElement>(null);
   const [productStore] = useState(() => createProductStore(
     () => window.localStorage,
     () => window.navigator.locks
@@ -218,22 +234,12 @@ export default function Home() {
     productStore.getServerSnapshot
   );
   const customProducts = storageSnapshot.products;
-  const registrationMessage = storageSnapshot.status === "blocked"
-    ? productStorageErrors[storageSnapshot.reason]
+  const registrationIssue: RegistrationError | null = storageSnapshot.status === "blocked"
+    ? { kind: "storage", message: productStorageErrors[storageSnapshot.reason] }
     : registrationError;
 
   // 상품 등록 폼
-  const [newProduct, setNewProduct] = useState({
-    name: "",
-    brand: "",
-    price: "",
-    waist: "",
-    hip: "",
-    thigh: "",
-    rise: "",
-    hem: "",
-    length: "",
-  });
+  const [newProduct, setNewProduct] = useState(emptyRegistrationForm);
 
   function handleInputChange(
     key: MeasurementKey,
@@ -247,12 +253,20 @@ export default function Home() {
   async function handleAddProduct() {
     if (registrationPending.current) return;
 
+    const priceField = registrationPriceField.current;
+    const hasBadPriceInput = priceField?.validity.badInput;
     if (
       !newProduct.name.trim() ||
       !newProduct.brand.trim() ||
-      !newProduct.price
+      (priceField?.value === "" && !hasBadPriceInput)
     ) {
-      setRegistrationError("상품명, 브랜드명, 가격을 입력해주세요.");
+      setRegistrationError({ kind: "validation", message: "상품명, 브랜드명, 가격을 입력해주세요." });
+      return;
+    }
+
+    const price = priceField?.valueAsNumber;
+    if (hasBadPriceInput || !isValidRegistrationPrice(price)) {
+      setRegistrationError({ kind: "validation", message: "가격은 0 이상의 숫자로 입력해주세요." });
       return;
     }
 
@@ -268,43 +282,48 @@ export default function Home() {
       (key) => !Number.isFinite(measurements[key]) || measurements[key] <= 0
     );
     if (invalid) {
-      setRegistrationError("모든 실측값을 0보다 큰 숫자로 입력해주세요.");
+      setRegistrationError({ kind: "validation", message: "모든 실측값을 0보다 큰 숫자로 입력해주세요." });
       return;
     }
 
     registrationPending.current = true;
     setIsRegistering(true);
-    setRegistrationError("");
+    setRegistrationError(null);
     try {
       const result = await productStore.addProduct({
         name: newProduct.name.trim(),
         brand: newProduct.brand.trim(),
-        price: Number(newProduct.price),
+        price,
         measurements,
       });
       if (result === "blocked") return;
+      if (result === "invalid_product") {
+        setRegistrationError({ kind: "validation", message: "저장할 상품 정보가 올바르지 않습니다. 입력값을 확인해주세요." });
+        return;
+      }
       if (result !== "saved") {
-        setRegistrationError(registrationSaveErrors[result]);
+        setRegistrationError({ kind: "storage", message: registrationSaveErrors[result] });
         return;
       }
 
-      setNewProduct({
-        name: "",
-        brand: "",
-        price: "",
-        waist: "",
-        hip: "",
-        thigh: "",
-        rise: "",
-        hem: "",
-        length: "",
-      });
+      setNewProduct(emptyRegistrationForm);
       alert("상품이 등록되었습니다!");
     } finally {
       registrationPending.current = false;
       setIsRegistering(false);
     }
   }
+
+  function handleRegistrationReset() {
+    if (registrationPending.current) return;
+
+    registrationFields.current?.querySelectorAll<HTMLInputElement>('input[type="number"]').forEach((input) => {
+      if (input.validity.badInput) input.value = "";
+    });
+    setNewProduct(emptyRegistrationForm);
+    setRegistrationError(null);
+  }
+
   function handleSearch() {
     // A number field can have an empty value while containing an incomplete number.
     const hasBadInput = Array.from(searchFields.current?.querySelectorAll("input") ?? [])
@@ -496,7 +515,7 @@ export default function Home() {
       </p>
     </div>
 
-    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+    <div ref={registrationFields} className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
       {/* 브랜드 */}
       <div>
         <label className="mb-2 block text-sm font-semibold">
@@ -546,6 +565,7 @@ export default function Home() {
         </label>
 
         <input
+          ref={registrationPriceField}
           type="number"
           min="0"
           placeholder="예: 59000"
@@ -601,19 +621,32 @@ export default function Home() {
       단면 기준입니다.
     </div>
 
-    {registrationMessage && (
-      <div role="alert" className="mt-4 rounded-lg bg-red-50 p-4 text-sm text-red-600">
-        {registrationMessage}
+    {registrationIssue && (
+      <div role="alert" data-error-kind={registrationIssue.kind} className="mt-4 rounded-lg bg-red-50 p-4 text-sm text-red-600">
+        {registrationIssue.message}
       </div>
     )}
 
-    <button
-      onClick={handleAddProduct}
-      disabled={isRegistering || storageSnapshot.status !== "ready"}
-      className="mt-6 w-full rounded-xl bg-black py-4 font-semibold text-white transition hover:bg-gray-800"
-    >
-      상품 등록하기
-    </button>
+    <div className="mt-6 flex gap-3">
+      <button
+        type="button"
+        onClick={handleAddProduct}
+        disabled={isRegistering || storageSnapshot.status !== "ready"}
+        className="flex-1 rounded-xl bg-black py-4 font-semibold text-white transition hover:bg-gray-800"
+      >
+        상품 등록하기
+      </button>
+
+      <button
+        type="button"
+        aria-label="상품 등록 초기화"
+        onClick={handleRegistrationReset}
+        disabled={isRegistering}
+        className="rounded-xl border border-gray-200 px-4 py-4 font-semibold transition hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 sm:px-8"
+      >
+        초기화
+      </button>
+    </div>
   </div>
 </section>
       {/* Results */}

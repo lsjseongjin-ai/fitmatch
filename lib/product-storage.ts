@@ -49,6 +49,10 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
+export function isValidRegistrationPrice(value: unknown): value is number {
+  return isFiniteNumber(value) && value >= 0;
+}
+
 function isProductDraft(value: unknown): value is ProductDraft {
   if (!isRecord(value)) return false;
   const { name, brand, price, measurements } = value;
@@ -155,13 +159,15 @@ export function createProductStore(
     },
     async addProduct(draft: ProductDraft): Promise<SaveResult> {
       if (snapshot.status !== "ready") return "blocked";
-      if (!isProductDraft(draft)) return "invalid_product";
+      // Keep reading legacy finite prices while enforcing the current rule on new registrations.
+      if (!isProductDraft(draft) || !isValidRegistrationPrice(draft.price)) return "invalid_product";
+      const submittedDraft = { ...draft, measurements: { ...draft.measurements } };
 
       let outcome: LockedSaveOutcome;
       try {
         const locks = getLocks();
         if (typeof locks?.request !== "function") return "lock_unavailable";
-        outcome = await locks.request(productWriteLock, { mode: "exclusive" }, () => saveUnderLock(draft));
+        outcome = await locks.request(productWriteLock, { mode: "exclusive" }, () => saveUnderLock(submittedDraft));
       } catch {
         return "lock_failed";
       }
