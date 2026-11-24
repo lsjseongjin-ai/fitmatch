@@ -2,13 +2,22 @@
 
 import { useRef, useState, useSyncExternalStore } from "react";
 import {
+  hasSearchInputChanges,
+  searchProducts,
+  type SearchAttempt,
+  type SearchUnit as Unit,
+} from "../lib/product-search";
+import {
   createProductStore,
   productMeasurementKeys,
   type MeasurementKey,
   type Product,
 } from "../lib/product-storage";
 
-type Unit = "cm" | "inch";
+const searchErrors = {
+  invalid_measurement: "올바른 사이즈를 입력해주세요.",
+  insufficient_measurements: "최소 3개의 실측 사이즈를 입력해주세요.",
+};
 
 const productStorageErrors = {
   invalid_json: "저장된 상품 데이터를 읽을 수 없어 상품 등록이 차단되었습니다. 저장 원본은 보존됩니다.",
@@ -36,24 +45,6 @@ const measurementFields: {
   { key: "hem", label: "밑단", description: "Hem" },
   { key: "length", label: "총장", description: "Length" },
 ];
-
-const weights: Record<MeasurementKey, number> = {
-  waist: 0.25,
-  hip: 0.2,
-  thigh: 0.2,
-  rise: 0.15,
-  hem: 0.1,
-  length: 0.1,
-};
-
-const tolerances: Record<MeasurementKey, number> = {
-  waist: 2,
-  hip: 3,
-  thigh: 2,
-  rise: 2,
-  hem: 1.5,
-  length: 3,
-};
 
 // 테스트용 가상 상품 데이터
 const products: Product[] = [
@@ -213,55 +204,6 @@ function convertValue(value: number, from: Unit, to: Unit) {
   return value * 2.54;
 }
 
-function calculateSimilarity(
-  input: Partial<Record<MeasurementKey, number>>,
-  product: Product
-) {
-  const availableFields = measurementFields.filter(
-    (field) => input[field.key] !== undefined
-  );
-
-  let totalWeight = 0;
-  let totalPenalty = 0;
-
-  const differences: Partial<Record<MeasurementKey, number>> = {};
-
-  availableFields.forEach((field) => {
-    const key = field.key;
-
-    const inputValue = input[key]!;
-    const productValue = product.measurements[key];
-
-    const difference = productValue - inputValue;
-
-    differences[key] = difference;
-
-    const weight = weights[key];
-    const tolerance = tolerances[key];
-
-    const penalty = Math.min(
-      Math.abs(difference) / tolerance,
-      2
-    );
-
-    totalWeight += weight;
-    totalPenalty += penalty * weight;
-  });
-
-  const averagePenalty =
-    totalWeight > 0 ? totalPenalty / totalWeight : 0;
-
-  const score = Math.max(
-    0,
-    Math.round(100 - averagePenalty * 35)
-  );
-
-  return {
-    score,
-    differences,
-  };
-}
-
 export default function Home() {
   const [unit, setUnit] = useState<Unit>("cm");
 
@@ -276,17 +218,9 @@ export default function Home() {
     length: "",
   });
 
-  const [results, setResults] = useState<
-    {
-      product: Product;
-      score: number;
-      differences: Partial<Record<MeasurementKey, number>>;
-    }[]
-  >([]);
-
-  const [searched, setSearched] = useState(false);
-
-  const [error, setError] = useState("");
+  const searchFields = useRef<HTMLDivElement>(null);
+  const [searchAttempt, setSearchAttempt] = useState<SearchAttempt | null>(null);
+  const searchError = searchAttempt?.status === "error" ? searchErrors[searchAttempt.reason] : "";
   const [registrationError, setRegistrationError] = useState("");
   const [isRegistering, setIsRegistering] = useState(false);
   const registrationPending = useRef(false);
@@ -414,65 +348,21 @@ export default function Home() {
   }
 
   function handleSearch() {
-    setError("");
-
-    const inputCm: Partial<
-      Record<MeasurementKey, number>
-    > = {};
-
-    measurementFields.forEach((field) => {
-      const value = inputs[field.key];
-
-      if (value !== "") {
-        const numberValue = Number(value);
-
-        if (
-          !Number.isFinite(numberValue) ||
-          numberValue <= 0
-        ) {
-          setError("올바른 사이즈를 입력해주세요.");
-          return;
-        }
-
-        inputCm[field.key] =
-          unit === "inch"
-            ? numberValue * 2.54
-            : numberValue;
-      }
-    });
-
-    const enteredCount = Object.keys(inputCm).length;
-
-    if (enteredCount < 3) {
-      setError("최소 3개의 실측 사이즈를 입력해주세요.");
+    // A number field can have an empty value while containing an incomplete number.
+    const hasBadInput = Array.from(searchFields.current?.querySelectorAll("input") ?? [])
+      .some((input) => input.validity.badInput);
+    if (hasBadInput) {
+      setSearchAttempt({ status: "error", reason: "invalid_measurement" });
       return;
     }
 
-    const allProducts = [
-  ...products,
-  ...customProducts,
-];
-
-const calculatedResults = allProducts.map((product) => {
-      const { score, differences } =
-        calculateSimilarity(inputCm, product);
-
-      return {
-        product,
-        score,
-        differences,
-      };
-    });
-
-    calculatedResults.sort(
-      (a, b) => b.score - a.score
-    );
-
-    setResults(calculatedResults);
-    setSearched(true);
+    setSearchAttempt(searchProducts(inputs, unit, [...products, ...customProducts]));
   }
 
   function handleReset() {
+    searchFields.current?.querySelectorAll("input").forEach((input) => {
+      if (input.validity.badInput) input.value = "";
+    });
     setInputs({
       waist: "",
       hip: "",
@@ -482,9 +372,7 @@ const calculatedResults = allProducts.map((product) => {
       length: "",
     });
 
-    setResults([]);
-    setSearched(false);
-    setError("");
+    setSearchAttempt(null);
   }
 
   return (
@@ -573,7 +461,7 @@ const calculatedResults = allProducts.map((product) => {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div ref={searchFields} className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {measurementFields.map((field) => (
               <div key={field.key}>
                 <label className="mb-2 block text-sm font-semibold">
@@ -618,9 +506,9 @@ const calculatedResults = allProducts.map((product) => {
             입력하면 검색할 수 있습니다.
           </div>
 
-          {error && (
-            <div className="mt-4 rounded-lg bg-red-50 p-4 text-sm text-red-600">
-              {error}
+          {searchError && (
+            <div role="alert" className="mt-4 rounded-lg bg-red-50 p-4 text-sm text-red-600">
+              {searchError}
             </div>
           )}
 
@@ -779,7 +667,7 @@ const calculatedResults = allProducts.map((product) => {
   </div>
 </section>
       {/* Results */}
-      {searched && (
+      {searchAttempt?.status === "success" && (
         <section className="mx-auto max-w-7xl px-6 py-16">
           <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
             <div>
@@ -793,12 +681,14 @@ const calculatedResults = allProducts.map((product) => {
             </div>
 
             <p className="text-sm text-gray-500">
-              총 {results.length}개 상품
+              총 {searchAttempt.results.length}개 상품 · 마지막 검색 기준
+              {hasSearchInputChanges(searchAttempt, inputs, unit) &&
+                " · 변경한 입력값을 적용하려면 다시 검색해 주세요."}
             </p>
           </div>
 
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-            {results.map((result, index) => (
+            {searchAttempt.results.map((result, index) => (
               <div
                 key={result.product.id}
                 className="overflow-hidden rounded-2xl border border-gray-200 bg-white"
@@ -849,15 +739,8 @@ const calculatedResults = allProducts.map((product) => {
 
                     <div className="grid grid-cols-2 gap-x-4 gap-y-3">
                       {measurementFields.map((field) => {
-                        const inputValue =
-                          inputs[field.key] !== ""
-                            ? Number(inputs[field.key])
-                            : null;
-
-                        if (inputValue === null) return null;
-
-                        const difference =
-                          result.differences[field.key] ?? 0;
+                        const difference = result.differences[field.key];
+                        if (difference === undefined) return null;
 
                         const displayDifference =
                           unit === "inch"
