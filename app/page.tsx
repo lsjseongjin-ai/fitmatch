@@ -2,9 +2,13 @@
 
 import { useRef, useState, useSyncExternalStore } from "react";
 import {
+  createSearchInput,
+  formatMeasurementCm,
+  formatSearchInput,
   hasSearchInputChanges,
   searchProducts,
   type SearchAttempt,
+  type SearchInputs,
   type SearchUnit as Unit,
 } from "../lib/product-search";
 import {
@@ -194,29 +198,9 @@ function formatPrice(price: number) {
   return price.toLocaleString("ko-KR") + "원";
 }
 
-function convertValue(value: number, from: Unit, to: Unit) {
-  if (from === to) return value;
-
-  if (from === "cm" && to === "inch") {
-    return value / 2.54;
-  }
-
-  return value * 2.54;
-}
-
 export default function Home() {
   const [unit, setUnit] = useState<Unit>("cm");
-
-  const [inputs, setInputs] = useState<
-    Record<MeasurementKey, string>
-  >({
-    waist: "",
-    hip: "",
-    thigh: "",
-    rise: "",
-    hem: "",
-    length: "",
-  });
+  const [inputs, setInputs] = useState<SearchInputs>({});
 
   const searchFields = useRef<HTMLDivElement>(null);
   const [searchAttempt, setSearchAttempt] = useState<SearchAttempt | null>(null);
@@ -257,7 +241,7 @@ export default function Home() {
   ) {
     setInputs((previous) => ({
       ...previous,
-      [key]: value,
+      [key]: createSearchInput(value, unit),
     }));
   }
   async function handleAddProduct() {
@@ -321,32 +305,6 @@ export default function Home() {
       setIsRegistering(false);
     }
   }
-  function handleUnitChange(newUnit: Unit) {
-    if (newUnit === unit) return;
-
-    const convertedInputs = { ...inputs };
-
-    measurementFields.forEach((field) => {
-      const value = inputs[field.key];
-
-      if (value !== "") {
-        const converted = convertValue(
-          Number(value),
-          unit,
-          newUnit
-        );
-
-        convertedInputs[field.key] =
-          newUnit === "inch"
-            ? converted.toFixed(2)
-            : converted.toFixed(1);
-      }
-    });
-
-    setInputs(convertedInputs);
-    setUnit(newUnit);
-  }
-
   function handleSearch() {
     // A number field can have an empty value while containing an incomplete number.
     const hasBadInput = Array.from(searchFields.current?.querySelectorAll("input") ?? [])
@@ -356,22 +314,14 @@ export default function Home() {
       return;
     }
 
-    setSearchAttempt(searchProducts(inputs, unit, [...products, ...customProducts]));
+    setSearchAttempt(searchProducts(inputs, [...products, ...customProducts]));
   }
 
   function handleReset() {
     searchFields.current?.querySelectorAll("input").forEach((input) => {
       if (input.validity.badInput) input.value = "";
     });
-    setInputs({
-      waist: "",
-      hip: "",
-      thigh: "",
-      rise: "",
-      hem: "",
-      length: "",
-    });
-
+    setInputs({});
     setSearchAttempt(null);
   }
 
@@ -438,7 +388,7 @@ export default function Home() {
 
             <div className="flex rounded-lg bg-gray-100 p-1">
               <button
-                onClick={() => handleUnitChange("cm")}
+                onClick={() => setUnit("cm")}
                 className={`rounded-md px-5 py-2 text-sm font-semibold ${
                   unit === "cm"
                     ? "bg-white shadow"
@@ -449,7 +399,7 @@ export default function Home() {
               </button>
 
               <button
-                onClick={() => handleUnitChange("inch")}
+                onClick={() => setUnit("inch")}
                 className={`rounded-md px-5 py-2 text-sm font-semibold ${
                   unit === "inch"
                     ? "bg-white shadow"
@@ -477,11 +427,11 @@ export default function Home() {
                     step="0.1"
                     min="0"
                     placeholder="사이즈 입력"
-                    value={inputs[field.key]}
-                    onChange={(e) =>
+                    value={formatSearchInput(inputs[field.key], unit)}
+                    onInput={(e) =>
                       handleInputChange(
                         field.key,
-                        e.target.value
+                        e.currentTarget.validity.badInput ? "" : e.currentTarget.value
                       )
                     }
                     className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-4 pr-12 text-lg outline-none transition focus:border-black focus:bg-white"
@@ -682,7 +632,7 @@ export default function Home() {
 
             <p className="text-sm text-gray-500">
               총 {searchAttempt.results.length}개 상품 · 마지막 검색 기준
-              {hasSearchInputChanges(searchAttempt, inputs, unit) &&
+              {hasSearchInputChanges(searchAttempt, inputs) &&
                 " · 변경한 입력값을 적용하려면 다시 검색해 주세요."}
             </p>
           </div>
@@ -742,11 +692,6 @@ export default function Home() {
                         const difference = result.differences[field.key];
                         if (difference === undefined) return null;
 
-                        const displayDifference =
-                          unit === "inch"
-                            ? difference / 2.54
-                            : difference;
-
                         return (
                           <div
                             key={field.key}
@@ -757,15 +702,7 @@ export default function Home() {
                             </span>
 
                             <span className="font-medium">
-                              {unit === "inch"
-                                ? (
-                                    result.product.measurements[
-                                      field.key
-                                    ] / 2.54
-                                  ).toFixed(2)
-                                : result.product.measurements[
-                                    field.key
-                                  ].toFixed(1)}
+                              {formatMeasurementCm(result.product.measurements[field.key], unit)}
                               <span
                                 className={`ml-2 ${
                                   difference === 0
@@ -779,9 +716,7 @@ export default function Home() {
                                   ? "0"
                                   : `${
                                       difference > 0 ? "+" : ""
-                                    }${displayDifference.toFixed(
-                                      unit === "inch" ? 2 : 1
-                                    )}`}
+                                    }${formatMeasurementCm(difference, unit)}`}
                               </span>
                             </span>
                           </div>

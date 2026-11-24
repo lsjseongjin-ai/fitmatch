@@ -1,7 +1,12 @@
 import { productMeasurementKeys, type MeasurementKey, type Product } from "./product-storage";
 
 export type SearchUnit = "cm" | "inch";
-type SearchInputs = Readonly<Record<MeasurementKey, string>>;
+type SearchInput = Readonly<{
+  raw: string;
+  unit: SearchUnit;
+  valueCm: number | null;
+}>;
+export type SearchInputs = Readonly<Partial<Record<MeasurementKey, SearchInput>>>;
 type SearchMeasurements = Readonly<Partial<Record<MeasurementKey, number>>>;
 
 type SearchResult = {
@@ -13,7 +18,6 @@ type SearchResult = {
 export type SearchSnapshot = {
   status: "success";
   inputs: SearchInputs;
-  unit: SearchUnit;
   measurementsCm: SearchMeasurements;
   results: readonly SearchResult[];
 };
@@ -21,6 +25,36 @@ export type SearchSnapshot = {
 export type SearchAttempt =
   | SearchSnapshot
   | { status: "error"; reason: "invalid_measurement" | "insufficient_measurements" };
+
+const centimetersPerInch = 2.54;
+
+export function createSearchInput(raw: string, unit: SearchUnit): SearchInput | undefined {
+  if (raw === "") return undefined;
+
+  const value = Number(raw);
+  const valueCm = unit === "inch" ? value * centimetersPerInch : value;
+  return { raw, unit, valueCm: Number.isFinite(valueCm) && valueCm > 0 ? valueCm : null };
+}
+
+function measurementInUnit(valueCm: number, unit: SearchUnit): number {
+  return unit === "inch" ? valueCm / centimetersPerInch : valueCm;
+}
+
+export function formatMeasurementCm(valueCm: number, unit: SearchUnit): string {
+  return measurementInUnit(valueCm, unit).toFixed(unit === "inch" ? 2 : 1);
+}
+
+export function formatSearchInput(input: SearchInput | undefined, unit: SearchUnit): string {
+  if (input === undefined) return "";
+  if (input.unit === unit || input.valueCm === null) return input.raw;
+
+  const formatted = formatMeasurementCm(input.valueCm, unit);
+  if (Number(formatted) !== 0) return formatted;
+
+  // Keep small positive inputs visibly distinct from zero when the unit is changed.
+  const converted = measurementInUnit(input.valueCm, unit);
+  return converted > 0 ? String(converted) : formatted;
+}
 
 const weights: Record<MeasurementKey, number> = {
   waist: 0.25,
@@ -65,22 +99,18 @@ function calculateSimilarity(input: SearchMeasurements, product: Product): Searc
 
 export function searchProducts(
   inputs: SearchInputs,
-  unit: SearchUnit,
   products: readonly Product[]
 ): SearchAttempt {
   const measurementsCm: Partial<Record<MeasurementKey, number>> = {};
 
   for (const key of productMeasurementKeys) {
-    const value = inputs[key];
-    if (value === "") continue;
-
-    const measurement = Number(value);
-    const measurementCm = unit === "inch" ? measurement * 2.54 : measurement;
-    if (!Number.isFinite(measurement) || measurement <= 0 || !Number.isFinite(measurementCm)) {
+    const valueCm = inputs[key]?.valueCm;
+    if (valueCm === undefined) continue;
+    if (valueCm === null || !Number.isFinite(valueCm) || valueCm <= 0) {
       return { status: "error", reason: "invalid_measurement" };
     }
 
-    measurementsCm[key] = measurementCm;
+    measurementsCm[key] = valueCm;
   }
 
   if (Object.keys(measurementsCm).length < 3) {
@@ -89,13 +119,9 @@ export function searchProducts(
 
   const results = products.map((product) => calculateSimilarity(measurementsCm, product));
   results.sort((a, b) => b.score - a.score);
-  return { status: "success", inputs: { ...inputs }, unit, measurementsCm, results };
+  return { status: "success", inputs: { ...inputs }, measurementsCm, results };
 }
 
-export function hasSearchInputChanges(
-  snapshot: SearchSnapshot,
-  inputs: SearchInputs,
-  unit: SearchUnit
-): boolean {
-  return snapshot.unit !== unit || productMeasurementKeys.some((key) => snapshot.inputs[key] !== inputs[key]);
+export function hasSearchInputChanges(snapshot: SearchSnapshot, inputs: SearchInputs): boolean {
+  return productMeasurementKeys.some((key) => snapshot.measurementsCm[key] !== inputs[key]?.valueCm);
 }
