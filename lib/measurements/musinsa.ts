@@ -1,3 +1,10 @@
+import { measurementDefinitionFor } from "./definitions";
+import {
+  centimetersPerInch,
+  isRetrievalTimestamp,
+  normalizeMeasurementToCm,
+  parseMeasurementValue,
+} from "./input";
 import type {
   GarmentCategory,
   MeasurementDefinition,
@@ -15,30 +22,30 @@ const categoryMappings = [
   { typeNumber: 6, typeName: "바지", category: "pants" },
 ] as const;
 
-const measurementsByCategory: Record<
+const measurementKeysByLabel: Record<
   GarmentCategory,
-  ReadonlyMap<string, MeasurementDefinition>
+  ReadonlyMap<string, MeasurementKey>
 > = {
   short_sleeve_tshirt: new Map([
-    ["총장", { key: "body_length", method: "linear_length" }],
-    ["어깨너비", { key: "shoulder_width", method: "linear_length" }],
-    ["가슴단면", { key: "chest_flat_width", method: "flat_width" }],
-    ["가슴둘레", { key: "chest_circumference", method: "circumference" }],
-    ["소매길이", { key: "sleeve_length", method: "linear_length" }],
+    ["총장", "body_length"],
+    ["어깨너비", "shoulder_width"],
+    ["가슴단면", "chest_flat_width"],
+    ["가슴둘레", "chest_circumference"],
+    ["소매길이", "sleeve_length"],
   ]),
   pants: new Map([
-    ["총장", { key: "pants_length", method: "linear_length" }],
-    ["허리단면", { key: "waist_flat_width", method: "flat_width" }],
-    ["허리둘레", { key: "waist_circumference", method: "circumference" }],
-    ["엉덩이단면", { key: "hip_flat_width", method: "flat_width" }],
-    ["엉덩이둘레", { key: "hip_circumference", method: "circumference" }],
-    ["허벅지단면", { key: "thigh_flat_width", method: "flat_width" }],
-    ["허벅지둘레", { key: "thigh_circumference", method: "circumference" }],
-    ["밑위", { key: "rise", method: "linear_length" }],
-    ["밑단단면", { key: "hem_flat_width", method: "flat_width" }],
-    ["밑단둘레", { key: "hem_circumference", method: "circumference" }],
-    ["인심", { key: "inseam", method: "linear_length" }],
-    ["인심길이", { key: "inseam", method: "linear_length" }],
+    ["총장", "pants_length"],
+    ["허리단면", "waist_flat_width"],
+    ["허리둘레", "waist_circumference"],
+    ["엉덩이단면", "hip_flat_width"],
+    ["엉덩이둘레", "hip_circumference"],
+    ["허벅지단면", "thigh_flat_width"],
+    ["허벅지둘레", "thigh_circumference"],
+    ["밑위", "rise"],
+    ["밑단단면", "hem_flat_width"],
+    ["밑단둘레", "hem_circumference"],
+    ["인심", "inseam"],
+    ["인심길이", "inseam"],
   ]),
 };
 
@@ -114,13 +121,12 @@ function validateMeasurementRanges(ranges: MeasurementRanges | undefined): Conve
 
   for (const [category, categoryRanges] of Object.entries(ranges)) {
     const categoryPath = `${path}.${category}`;
-    const definitions = Object.entries(measurementsByCategory)
-      .find(([name]) => name === category)?.[1];
-    if (!definitions) return failure(categoryPath, "unsupported_measurement_range");
+    const supportedCategory = categoryMappings.find((entry) => entry.category === category)?.category;
+    if (!supportedCategory) return failure(categoryPath, "unsupported_measurement_range");
     if (categoryRanges === undefined) continue;
     if (!isRecord(categoryRanges)) return failure(categoryPath, "invalid_options");
 
-    const supportedKeys = new Set<string>(Array.from(definitions.values(), ({ key }) => key));
+    const supportedKeys = new Set<string>(measurementKeysByLabel[supportedCategory].values());
     for (const [key, range] of Object.entries(categoryRanges)) {
       const rangePath = `${categoryPath}.${key}`;
       if (!supportedKeys.has(key)) return failure(rangePath, "unsupported_measurement_range");
@@ -144,19 +150,6 @@ function isHttpSourceUrl(value: string): boolean {
     return false;
   }
 }
-
-const retrievalTimestamp = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
-
-function isRetrievalTimestamp(value: string): boolean {
-  const date = retrievalTimestamp.exec(value)?.[1];
-  if (!date || !Number.isFinite(Date.parse(value))) return false;
-  // Date.parse can roll an invalid calendar day into the following month.
-  const midnight = new Date(`${date}T00:00:00Z`);
-  return midnight.toISOString().slice(0, 10) === date;
-}
-
-const measurementLiteral = /^([+-]?(?:\d+(?:\.\d+)?|\.\d+))(?:\s*(cm|in|inch))?$/i;
-const centimetersPerInch = 2.54;
 
 function decimalParts(value: number) {
   const [mantissa, exponent = "0"] = value.toString().split("e");
@@ -194,14 +187,7 @@ function convertMeasurement(
   declaredUnit: MeasurementUnit | undefined,
   range: MeasurementRange | undefined,
 ): MeasurementValue {
-  const literal = typeof value === "string"
-    ? value.normalize("NFKC").trim().match(measurementLiteral)
-    : null;
-  const suffix = literal?.[2]?.toLowerCase();
-  const explicitUnit = suffix === "cm" ? "cm" : suffix ? "inch" : null;
-  const rawUnit = explicitUnit ?? (
-    typeof value === "number" || literal !== null ? declaredUnit ?? null : null
-  );
+  const { numericValue, explicitUnit, rawUnit } = parseMeasurementValue(value, declaredUnit);
   const rawValue = typeof value === "string" || (typeof value === "number" && Number.isFinite(value))
     ? value
     : null;
@@ -219,7 +205,6 @@ function convertMeasurement(
     return { ...measurement, status: "missing" };
   }
 
-  const numericValue = typeof value === "number" ? value : Number(literal?.[1]);
   if (!isPositiveNumber(numericValue)) {
     return { ...measurement, status: "invalid_value" };
   }
@@ -229,7 +214,7 @@ function convertMeasurement(
   if (!definition) return { ...measurement, status: "unmapped" };
   if (!rawUnit) return { ...measurement, status: "unknown_unit" };
 
-  const normalizedCm = rawUnit === "inch" ? numericValue * centimetersPerInch : numericValue;
+  const normalizedCm = normalizeMeasurementToCm(numericValue, rawUnit);
   if (!Number.isFinite(normalizedCm)) return { ...measurement, status: "invalid_value" };
   if (range && isOutsideRange(numericValue, rawUnit, range)) {
     return { ...measurement, status: "out_of_range" };
@@ -276,7 +261,7 @@ export function convertMusinsaActualSize(
   if (rangeError) return rangeError;
 
   const category = byTypeNumber?.typeName === typeName ? byTypeNumber.category : null;
-  const definitions = category ? measurementsByCategory[category] : undefined;
+  const keysByLabel = category ? measurementKeysByLabel[category] : undefined;
   const categoryRanges = category ? measurementRanges?.[category] : undefined;
   const sizeLabels = new Set<string>();
   const sizes: ProductSize[] = [];
@@ -304,7 +289,8 @@ export function convertMusinsaActualSize(
       if (!isOptionalSequence(item.sequence)) return failure(`${itemPath}.sequence`);
 
       const labelKey = normalizeLabel(item.name);
-      const definition = definitions?.get(labelKey);
+      const key = keysByLabel?.get(labelKey);
+      const definition = category && key ? measurementDefinitionFor(category, key) : undefined;
       if (measurementLabels.has(labelKey) || (definition && measurementKeys.has(definition.key))) {
         return failure(`${itemPath}.name`, "duplicate_measurement");
       }
