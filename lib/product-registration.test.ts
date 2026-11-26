@@ -13,6 +13,7 @@ type Element = {
   type: string;
   props: {
     children?: Content;
+    href?: string;
     role?: string;
     "data-error-kind"?: string;
     placeholder?: string;
@@ -100,6 +101,7 @@ function mountPage() {
   const imports: Record<string, unknown> = {
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx },
+    "next/link": { __esModule: true, default: "a" },
     "../lib/product-search": productSearch,
     "../lib/product-storage": productStorage,
   };
@@ -178,6 +180,7 @@ function mountPage() {
       };
     },
     button,
+    links: () => render().filter(({ type }) => type === "a"),
     registrationValues: () => registrationFields().map(({ props }) => props.value),
     priceHasBadInput: () => priceControl.validity.badInput,
     searchValues: () => searchInputs().map(({ props }) => props.value),
@@ -217,6 +220,12 @@ function mountPage() {
 
 const searchTitle = "기준 상품 사이즈 입력";
 const registrationTitle = "상품 직접 등록";
+
+test("홈에서 MY FIT 옷장으로 이동할 수 있다", () => {
+  const page = mountPage();
+
+  assert.ok(page.links().some((link) => link.props.href === "/my-fit" && text(link).includes("MY FIT")));
+});
 
 test("정상·0·소수 가격을 저장한 후에만 등록 성공을 알린다", async () => {
   for (const price of ["59000", "0", "49.125"]) {

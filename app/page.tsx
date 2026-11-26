@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRef, useState, useSyncExternalStore } from "react";
 import {
   createSearchInput,
@@ -365,9 +366,14 @@ export default function Home() {
             </a>
           </nav>
 
-          <button className="rounded-full border border-black px-5 py-2 text-sm">
-            로그인
-          </button>
+          <div className="flex items-center gap-3 sm:gap-5">
+            <Link href="/my-fit" className="whitespace-nowrap text-sm font-semibold hover:text-gray-500">
+              MY FIT
+            </Link>
+            <button className="rounded-full border border-black px-5 py-2 text-sm">
+              로그인
+            </button>
+          </div>
         </div>
       </header>
 
