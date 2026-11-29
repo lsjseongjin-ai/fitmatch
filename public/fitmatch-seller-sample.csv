@@ -1,0 +1,8 @@
+product_id,brand,product_name,option_id,option_name,size,price
+demo-tee-01,예시웨어,"데일리 티셔츠, 반소매",BLACK,블랙,S,19000
+demo-tee-01,예시웨어,"데일리 티셔츠, 반소매",BLACK,블랙,M,19000
+demo-tee-01,예시웨어,"데일리 티셔츠, 반소매",IVORY,아이보리,M,19000
+demo-tee-02,예시웨어,"데일리 티셔츠, 반소매",NAVY,네이비,M,22000
+demo-pants-01,예시웨어,데일리 팬츠,,,28,39000
+demo-pants-01,예시웨어,데일리 팬츠,,,30,39000
+demo-jacket-01,예시웨어,"라이트 ""시즌"" 재킷",SAND,샌드,L,69000

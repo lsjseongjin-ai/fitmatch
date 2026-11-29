@@ -1,6 +1,7 @@
 import { measurementDefinitionFor } from "../measurements/definitions";
 import { isRetrievalTimestamp, normalizeMeasurementToCm, parseMeasurementValue } from "../measurements/input";
 import type { MeasurementKey, MeasurementMethod, MeasurementUnit, MeasurementValue } from "../measurements/model";
+import { normalizeLabel } from "./labels";
 import { measurementProtocolVersion } from "./model";
 import type {
   Catalog,
@@ -89,10 +90,6 @@ function resolveSelection(catalog: Catalog, selection: ProductSelection) {
 
 function sameSelection(first: ProductSelection, second: ProductSelection): boolean {
   return identityFields.every(([, field]) => first[field] === second[field]);
-}
-
-function normalizeLabel(value: string): string {
-  return value.normalize("NFKC").trim().replace(/\s+/g, " ").toUpperCase();
 }
 
 function normalizeHttpUrl(value: string | undefined): string | undefined {

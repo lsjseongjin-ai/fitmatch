@@ -260,6 +260,21 @@ test("옷장의 자동 확정 링크는 구매 사이즈와 입력한 이름 또
   }
 });
 
+test("카탈로그의 구매 사이즈 비교는 문자 폭과 공백 차이를 통일하고 서로 다른 라벨은 구분한다", () => {
+  const item = { ...wardrobeItem, identityMatch: confirmedMatch(externalPantsIdentity) };
+  const tallSizeCatalog = {
+    ...catalog,
+    sizes: catalog.sizes.map((size) => size.id === pants.sizeId ? { ...size, label: "M Tall" } : size),
+  };
+
+  assert.deepEqual(validateWardrobeItem(tallSizeCatalog, { ...item, purchasedSizeLabel: "　ｍ　 tall " }), { ok: true });
+  for (const purchasedSizeLabel of ["MTall", "M-Tall", "L Tall"]) {
+    assert.deepEqual(validateWardrobeItem(tallSizeCatalog, { ...item, purchasedSizeLabel }), {
+      ok: false, reason: "purchase_size_mismatch",
+    });
+  }
+});
+
 test("브랜드·모델·색상 및 시즌 변형·사이즈의 증거가 모두 선택과 일치해야 한다", () => {
   const match = confirmedMatch(externalPantsIdentity);
   assert.equal(validateProductIdentityMatch(catalog, match).ok, true);
