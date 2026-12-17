@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   createProductStore,
+  hasValidSizeLabels,
   type Product,
   type ProductDraft,
   type ProductWriteLocks,
@@ -24,6 +25,16 @@ const newProductDraft = {
   measurements: { waist: 39, hip: 51, thigh: 31, rise: 32, hem: 22, length: 102 },
 } satisfies ProductDraft;
 const newProduct: Product = { ...newProductDraft, id: 1700000000002 };
+const multiSizeDraft = {
+  ...newProductDraft,
+  audience: "women",
+  pantsType: "cotton",
+  sizeLabel: "M",
+  additionalSizes: [
+    { sizeLabel: "L", measurements: { ...newProductDraft.measurements, waist: 41, length: 104 } },
+    { sizeLabel: "L Tall", measurements: { ...newProductDraft.measurements, waist: 41, length: 110 } },
+  ],
+} satisfies ProductDraft;
 
 function memoryStorage(raw: string | null = null) {
   let value = raw;
@@ -121,6 +132,82 @@ test("정상 레거시 상품을 숫자 ID와 추가 필드 그대로 불러온�
   assert.deepEqual(store.getSnapshot(), { status: "ready", products: [existingProduct] });
   assert.equal(io.raw, raw);
   assert.equal(io.writes, 0);
+});
+
+test("사이즈가 하나일 때만 라벨 생략을 허용하고 복수 라벨은 정규화해 비교한다", () => {
+  assert.equal(hasValidSizeLabels([]), false);
+  assert.equal(hasValidSizeLabels([""]), true);
+  assert.equal(hasValidSizeLabels(["", "M"]), false);
+  assert.equal(hasValidSizeLabels(["M Tall", " ｍ  tall "]), false);
+  assert.equal(hasValidSizeLabels(["M", "M Tall", "L"]), true);
+});
+
+test("기존 상품을 유지하면서 복수 사이즈와 분류를 상품 하나로 저장하고 복원한다", async () => {
+  const io = memoryStorage(JSON.stringify([existingProduct]));
+  const locks = memoryLocks();
+  const store = openStore(() => io.storage, () => locks.api);
+  assert.equal(await store.addProduct(multiSizeDraft), "saved");
+  const products = [existingProduct, { ...multiSizeDraft, id: newProduct.id }];
+  assert.deepEqual(JSON.parse(io.raw!), products);
+  assert.deepEqual(openStore(() => io.storage).getSnapshot(), { status: "ready", products });
+  assert.equal(locks.requests, 1);
+  assert.equal(io.writes, 1);
+});
+
+test("복수 사이즈의 누락·중복 라벨과 잘못된 실측은 상품 전체를 저장 전에 차단한다", async () => {
+  const io = memoryStorage(JSON.stringify([existingProduct]));
+  const locks = memoryLocks();
+  const store = openStore(() => io.storage, () => locks.api);
+  const [large, tall] = multiSizeDraft.additionalSizes;
+  for (const draft of [
+    { ...multiSizeDraft, sizeLabel: undefined },
+    { ...multiSizeDraft, additionalSizes: [{ ...large, sizeLabel: "  " }] },
+    { ...multiSizeDraft, additionalSizes: [{ ...large, sizeLabel: " ｍ " }] },
+    { ...multiSizeDraft, additionalSizes: [large, tall, { ...tall, sizeLabel: "Ｌ  tall" }] },
+    ...[0, -1, Infinity, NaN].map((length) => ({
+      ...multiSizeDraft, additionalSizes: [{ ...large, measurements: { ...large.measurements, length } }],
+    })),
+  ]) {
+    assert.equal(await store.addProduct(draft), "invalid_product");
+  }
+  assert.equal(locks.requests, 0);
+  assert.equal(io.writes, 0);
+  assert.deepEqual(JSON.parse(io.raw!), [existingProduct]);
+});
+
+test("손상된 추가 사이즈나 분류가 있으면 정상 상품만 불러오고 원문을 보존한다", async () => {
+  for (const invalidFields of [
+    { additionalSizes: null },
+    { additionalSizes: [null] },
+    { additionalSizes: [{ sizeLabel: "L", measurements: { waist: 42 } }] },
+    { additionalSizes: [{ sizeLabel: "m", measurements: newProductDraft.measurements }] },
+    { audience: "unknown" },
+    { pantsType: "jacket" },
+  ]) {
+    const raw = JSON.stringify([existingProduct, { ...multiSizeDraft, id: newProduct.id, ...invalidFields }], null, 2);
+    const io = memoryStorage(raw);
+    const store = openStore(() => io.storage);
+    assert.deepEqual(store.getSnapshot(), { status: "blocked", reason: "invalid_products", products: [existingProduct] });
+    assert.equal(await store.addProduct(newProductDraft), "blocked");
+    assert.equal(io.writes, 0);
+    assert.equal(io.raw, raw);
+  }
+});
+
+test("잠금 대기 중 중첩된 사이즈 입력이 바뀌어도 검증한 라벨과 실측을 저장한다", async () => {
+  const io = memoryStorage();
+  const locks = memoryLocks();
+  const store = openStore(() => io.storage, () => locks.api);
+  const draft = structuredClone(multiSizeDraft);
+  const save = store.addProduct(draft);
+  assert.equal(locks.requests, 1);
+  assert.equal(io.writes, 0);
+  draft.additionalSizes[0].sizeLabel = "M";
+  draft.additionalSizes[0].measurements.waist = -1;
+  draft.additionalSizes.pop();
+
+  assert.equal(await save, "saved");
+  assert.deepEqual(JSON.parse(io.raw!), [{ ...multiSizeDraft, id: newProduct.id }]);
 });
 
 test("깨진 JSON과 빈 문자열을 보존하고 이후 등록도 차단한다", async () => {

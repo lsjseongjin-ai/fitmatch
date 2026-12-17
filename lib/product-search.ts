@@ -9,21 +9,21 @@ type SearchInput = Readonly<{
 export type SearchInputs = Readonly<Partial<Record<MeasurementKey, SearchInput>>>;
 type SearchMeasurements = Readonly<Partial<Record<MeasurementKey, number>>>;
 
-type SearchResult = {
-  product: Product;
+export type SearchResult<T extends Product = Product> = {
+  product: T;
   score: number;
   differences: SearchMeasurements;
 };
 
-export type SearchSnapshot = {
+export type SearchSnapshot<T extends Product = Product> = {
   status: "success";
   inputs: SearchInputs;
   measurementsCm: SearchMeasurements;
-  results: readonly SearchResult[];
+  results: readonly SearchResult<T>[];
 };
 
-export type SearchAttempt =
-  | SearchSnapshot
+export type SearchAttempt<T extends Product = Product> =
+  | SearchSnapshot<T>
   | { status: "error"; reason: "invalid_measurement" | "insufficient_measurements" };
 
 const centimetersPerInch = 2.54;
@@ -74,7 +74,7 @@ const tolerances: Record<MeasurementKey, number> = {
   length: 3,
 };
 
-function calculateSimilarity(input: SearchMeasurements, product: Product): SearchResult {
+function calculateSimilarity<T extends Product>(input: SearchMeasurements, product: T): SearchResult<T> {
   let totalWeight = 0;
   let totalPenalty = 0;
   const differences: Partial<Record<MeasurementKey, number>> = {};
@@ -97,10 +97,10 @@ function calculateSimilarity(input: SearchMeasurements, product: Product): Searc
   return { product, score, differences };
 }
 
-export function searchProducts(
+export function searchProducts<T extends Product>(
   inputs: SearchInputs,
-  products: readonly Product[]
-): SearchAttempt {
+  products: readonly T[]
+): SearchAttempt<T> {
   const measurementsCm: Partial<Record<MeasurementKey, number>> = {};
 
   for (const key of productMeasurementKeys) {

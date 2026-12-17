@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createMyFitDraft, isMyFitQueryValid, searchMyFitCatalog } from "./catalog";
+import { createMyFitDraft, isMyFitQueryValid, searchMyFitCatalog, wardrobeSample } from "./catalog";
 
 const blackTeeUrl = "https://my-fit.example.invalid/products/daily-tee-black";
 
@@ -84,4 +84,47 @@ test("빈 입력과 웹 주소로 볼 수 없는 URL 입력은 거부한다", ()
     ok: false,
     reason: "invalid_size",
   });
+});
+
+test("MY FIT에 저장된 기존 데일리 팬츠의 선택 정보와 구매 사이즈로만 예시 실측을 찾는다", () => {
+  const entry = {
+    id: "prior-v1-entry",
+    query: "https://my-fit.example.invalid/products/daily-pants-navy",
+    purchasedSizeLabel: "30",
+    selection: {
+      brand: "루프웨어",
+      modelName: "데일리 팬츠",
+      variantId: "demo-pants-navy",
+      variantLabel: "네이비 · 2026",
+      sizeId: "demo-pants-navy-30",
+    },
+  };
+  assert.equal(wardrobeSample(entry)?.optionKey, "demo-pants-navy-30");
+  assert.equal(wardrobeSample({ ...entry, query: "루프웨어 데일리" })?.optionKey, "demo-pants-navy-30");
+  assert.equal(wardrobeSample({ ...entry, selection: undefined }), undefined);
+  assert.equal(wardrobeSample({ ...entry, query: blackTeeUrl }), undefined);
+  assert.equal(wardrobeSample({ ...entry, purchasedSizeLabel: "32" }), undefined);
+  for (const mismatch of [
+    { sizeId: "demo-pants-navy-32" },
+    { variantId: "demo-tee-black" },
+    { variantLabel: "블랙 · 2025" },
+    { brand: "다른 브랜드" },
+    { modelName: "다른 상품" },
+  ]) {
+    assert.equal(wardrobeSample({ ...entry, selection: { ...entry.selection, ...mismatch } }), undefined);
+  }
+});
+
+test("코튼과 치노 검색 결과가 구분되며 기존 통합 분류로 저장한 선택도 찾을 수 있다", () => {
+  const cotton = searchMyFitCatalog("코튼");
+  const chino = searchMyFitCatalog("치노");
+  assert.ok(cotton.length > 0 && chino.length > 0);
+  assert.ok(chino.every((item) => !cotton.some(({ variantId }) => variantId === item.variantId)));
+  const [candidate] = chino;
+  const draft = createMyFitDraft({
+    query: "치노", variantId: candidate.variantId, sizeId: candidate.sizes[0].id,
+  });
+  assert.ok(draft.ok);
+  const previous = { ...draft.draft, query: "코튼·치노" };
+  assert.equal(wardrobeSample(previous)?.optionKey, candidate.sizes[0].id);
 });

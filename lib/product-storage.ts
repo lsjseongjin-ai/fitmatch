@@ -1,3 +1,6 @@
+import { normalizeLabel } from "./catalog/labels";
+import { hasValidAttributes, type PantsAttributes } from "./pants/attributes";
+
 const productStorageKey = "fitmatch-products";
 const productWriteLock = "fitmatch-products:write";
 
@@ -12,11 +15,17 @@ export const productMeasurementKeys = [
 
 export type MeasurementKey = (typeof productMeasurementKeys)[number];
 
-export type ProductDraft = {
+export type ProductSize = {
+  sizeLabel: string;
+  measurements: Record<MeasurementKey, number>;
+};
+
+export type ProductDraft = PantsAttributes & {
   name: string;
   brand: string;
   price: number;
   measurements: Record<MeasurementKey, number>;
+  additionalSizes?: ProductSize[];
 };
 
 export type Product = ProductDraft & { id: number };
@@ -53,6 +62,36 @@ export function isValidRegistrationPrice(value: unknown): value is number {
   return isFiniteNumber(value) && value >= 0;
 }
 
+export function hasValidMeasurements(value: unknown): boolean {
+  return isRecord(value) && productMeasurementKeys.every((key) => {
+    const amount = value[key];
+    return isFiniteNumber(amount) && amount > 0;
+  });
+}
+
+export function hasValidSizeLabels(labels: readonly string[]): boolean {
+  if (labels.length === 0) return false;
+  if (labels.length === 1) return true;
+  const normalized = labels.map(normalizeLabel);
+  return !normalized.includes("") && new Set(normalized).size === labels.length;
+}
+
+function hasValidAdditionalSizes(sizeLabel: unknown, additionalSizes: unknown): boolean {
+  if (additionalSizes === undefined) return true;
+  if (!Array.isArray(additionalSizes)) return false;
+  if (additionalSizes.length === 0) return true;
+  if (typeof sizeLabel !== "string") return false;
+
+  const labels = [sizeLabel];
+  for (const size of additionalSizes) {
+    if (!isRecord(size) || typeof size.sizeLabel !== "string" || !hasValidMeasurements(size.measurements)) {
+      return false;
+    }
+    labels.push(size.sizeLabel);
+  }
+  return hasValidSizeLabels(labels);
+}
+
 function isProductDraft(value: unknown): value is ProductDraft {
   if (!isRecord(value)) return false;
   const { name, brand, price, measurements } = value;
@@ -60,11 +99,9 @@ function isProductDraft(value: unknown): value is ProductDraft {
     typeof name === "string" && name.trim() !== "" &&
     typeof brand === "string" && brand.trim() !== "" &&
     isFiniteNumber(price) &&
-    isRecord(measurements) &&
-    productMeasurementKeys.every((key) => {
-      const amount = measurements[key];
-      return isFiniteNumber(amount) && amount > 0;
-    })
+    hasValidAttributes(value) &&
+    hasValidMeasurements(measurements) &&
+    hasValidAdditionalSizes(value.sizeLabel, value.additionalSizes)
   );
 }
 
@@ -162,6 +199,12 @@ export function createProductStore(
       // Keep reading legacy finite prices while enforcing the current rule on new registrations.
       if (!isProductDraft(draft) || !isValidRegistrationPrice(draft.price)) return "invalid_product";
       const submittedDraft = { ...draft, measurements: { ...draft.measurements } };
+      if (draft.additionalSizes) {
+        submittedDraft.additionalSizes = draft.additionalSizes.map(({ sizeLabel, measurements }) => ({
+          sizeLabel,
+          measurements: { ...measurements },
+        }));
+      }
 
       let outcome: LockedSaveOutcome;
       try {

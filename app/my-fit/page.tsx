@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
-import { createMyFitDraft, isMyFitQueryValid, searchMyFitCatalog } from "../../lib/my-fit/catalog";
+import { createMyFitDraft, isMyFitQueryValid, searchMyFitCatalog, wardrobeSample } from "../../lib/my-fit/catalog";
 import { createMyFitStore, myFitStorageKey } from "../../lib/my-fit/storage";
 
 const draftErrors = {
@@ -148,7 +148,7 @@ export default function MyFitPage() {
               />
               <button type="submit" disabled={isSaving} className={buttonClass}>검색</button>
             </div>
-            <p className="mt-2 text-sm text-gray-600">검색 결과는 기능 확인을 위한 합성 상품입니다.</p>
+            <p className="mt-2 text-sm text-gray-600">데님, 슬랙스, 코튼, 치노, 카고 등으로 검색할 수 있습니다. 검색 결과는 기능 확인을 위한 합성 상품입니다.</p>
           </form>
 
           {submittedQuery !== null && (
@@ -170,7 +170,7 @@ export default function MyFitPage() {
                           />
                           <span>
                             <span className="block font-semibold">{candidate.brand} {candidate.modelName}</span>
-                            <span className="block text-sm text-gray-600">{candidate.categoryLabel} · {candidate.variantLabel}</span>
+                            <span className="block text-sm text-gray-600">{candidate.pantsLabel ?? candidate.categoryLabel} · {candidate.variantLabel}</span>
                           </span>
                         </label>
                       ))}
@@ -250,7 +250,9 @@ export default function MyFitPage() {
                     {entry.selection?.brand ?? "브랜드 미확인"}{entry.selection && ` · ${entry.selection.variantLabel}`} · 구매 사이즈 {entry.purchasedSizeLabel}
                   </p>
                   <p className="mt-1 text-sm text-gray-600">
-                    {entry.selection ? "사용자가 선택함 · 합성 상품" : "상품 미확정"} · 실측 미확보
+                    {entry.selection ? "사용자가 선택함 · 합성 상품" : "상품 미확정"} · {wardrobeSample(entry)
+                      ? "홈에서 기준 바지로 선택해 예시 실측을 비교할 수 있습니다."
+                      : "실측 미확보"}
                   </p>
                 </li>
               ))}
