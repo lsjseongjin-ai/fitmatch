@@ -128,6 +128,9 @@ export default function MyFitPage() {
           <h1 className="text-4xl font-bold tracking-tight">MY FIT</h1>
           <p className="mt-3 text-gray-600">잘 입는 옷을 구매한 사이즈와 함께 기록하세요.</p>
           <p className="mt-1 text-sm text-gray-600">목록은 이 브라우저에 저장됩니다.</p>
+          <Link href="/my-fit/profile" className="mt-4 inline-block rounded-lg border border-black px-4 py-2 text-sm font-semibold">내 핏 프로필 관리</Link>
+          <Link href="/my-fit/import" className="ml-2 mt-4 inline-block rounded-lg bg-black px-4 py-2 text-sm font-semibold text-white">상품명 · URL · 사진 등록</Link>
+          <Link href="/my-fit/feedback" className="ml-2 mt-4 inline-block rounded-lg border border-black px-4 py-2 text-sm font-semibold">착용 기록</Link>
         </div>
 
         <section aria-labelledby="my-fit-register" className="rounded-2xl border border-gray-200 bg-white p-6 md:p-8">

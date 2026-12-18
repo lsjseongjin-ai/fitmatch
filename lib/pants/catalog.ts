@@ -60,7 +60,8 @@ const samples: readonly Sample[] = [
 ];
 
 export type PantsOption = Product & {
-  origin: "sample" | "local";
+  origin: "sample" | "local" | "seller";
+  sellerDataKind?: "demo" | "seller_provided";
   modelKey: string;
   optionKey: string;
 };
@@ -94,3 +95,5 @@ export function localOptions(products: readonly Product[]): PantsOption[] {
     ];
   });
 }
+
+export { sellerModels, sellerOptions } from "./seller-catalog";

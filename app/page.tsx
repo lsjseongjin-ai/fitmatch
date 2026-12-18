@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { profileSearchInputs, readFitProfile } from "../lib/fit-profile/profile";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   createSearchInput,
@@ -21,7 +22,7 @@ import {
   type MeasurementKey,
 } from "../lib/product-storage";
 import { audiences, describePants, pantsTypes, type Audience, type PantsType } from "../lib/pants/attributes";
-import { localOptions, sampleModels, sampleOptions, type PantsOption } from "../lib/pants/catalog";
+import { localOptions, sampleModels, sampleOptions, sellerModels, sellerOptions, type PantsOption } from "../lib/pants/catalog";
 import { initialFilters, limitsCm, matchPants, meetsLimits, type PantsFilters } from "../lib/pants/search";
 import { wardrobeSample } from "../lib/my-fit/catalog";
 import { createMyFitStore, myFitStorageKey } from "../lib/my-fit/storage";
@@ -106,6 +107,7 @@ export default function Home() {
   const [searchAttempt, setSearchAttempt] = useState<SearchAttempt<PantsOption> | null>(null);
   const [filters, setFilters] = useState<PantsFilters>(initialFilters);
   const [referenceKey, setReferenceKey] = useState("");
+  const [profileFeedback, setProfileFeedback] = useState("");
   const resultsSection = useRef<HTMLElement>(null);
   const [myFit] = useState(() => createMyFitStore(() => window.localStorage, () => window.navigator.locks));
   const wardrobe = useSyncExternalStore(myFit.subscribe, myFit.getSnapshot, myFit.getServerSnapshot);
@@ -139,7 +141,7 @@ export default function Home() {
     productStore.getServerSnapshot
   );
   const local = localOptions(storageSnapshot.products);
-  const catalog: PantsOption[] = [...sampleOptions, ...local];
+  const catalog: PantsOption[] = [...sampleOptions, ...sellerOptions, ...local];
   const selected = catalog.find((option) => option.optionKey === referenceKey);
   const successful = searchAttempt?.status === "success" ? searchAttempt : null;
   const hasKeyMeasurements = successful?.measurementsCm.waist !== undefined && successful.measurementsCm.length !== undefined;
@@ -280,6 +282,16 @@ export default function Home() {
     )));
   }
 
+  function loadFitProfile() {
+    try {
+      const profile = profileSearchInputs(readFitProfile(window.localStorage));
+      if (!profile) { setProfileFeedback("저장된 기준 실측이 없습니다. 내 핏 프로필에 확인한 바지 실측을 3개 이상 저장해 주세요."); return; }
+      handleReset();
+      setInputs(profile);
+      setProfileFeedback("내 핏을 불러왔습니다. 비슷한 사이즈 찾기를 눌러 주세요.");
+    } catch { setProfileFeedback("브라우저에서 프로필을 읽을 수 없습니다."); }
+  }
+
   function handleSearch() {
     // A number field can have an empty value while containing an incomplete number.
     const hasBadInput = Array.from(searchFields.current?.querySelectorAll("input") ?? [])
@@ -302,6 +314,7 @@ export default function Home() {
   }
 
   function handleReset() {
+    setProfileFeedback("");
     searchFields.current?.querySelectorAll("input").forEach((input) => {
       if (input.validity.badInput) input.value = "";
     });
@@ -403,6 +416,12 @@ export default function Home() {
             </div>
           </div>
 
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <button type="button" onClick={loadFitProfile} className={chipClass}>내 핏 불러오기</button>
+            <Link href="/my-fit/profile" className="text-sm font-semibold underline">내 핏 프로필 관리</Link>
+            <Link href="/my-fit/import" className="text-sm font-semibold underline">상품명 · URL · 사진 등록</Link>
+          </div>
+          {profileFeedback && <p role="status" className="mt-2 text-sm text-gray-600">{profileFeedback}</p>}
           <label htmlFor="reference" className="mt-6 mb-2 block text-sm font-semibold">기준 바지</label>
           <select id="reference" className={inputClass} value={referenceKey} onChange={(event) => selectReference(event.target.value)}>
             <option value="">직접 입력 또는 MY FIT·등록 상품·예시에서 선택</option>
@@ -422,9 +441,9 @@ export default function Home() {
                 ))}
               </optgroup>
             )}
-            {sampleModels.map((model) => (
+            {[...sampleModels, ...sellerModels].map((model) => (
               <optgroup key={model.modelKey} label={describePants(model) + " · " + model.name}>
-                {model.options.filter((option) => !wardrobeChoices.includes(option)).map((option) => (
+                {model.options.filter((option) => !wardrobeChoices.some((item) => item.optionKey === option.optionKey)).map((option) => (
                   <option key={option.optionKey} value={option.optionKey}>
                     {describePants(model)} · {option.name} · {option.sizeLabel}
                   </option>
@@ -571,7 +590,7 @@ export default function Home() {
                   <span className="rounded-lg bg-black px-3 py-2 text-white">FIT SCORE {score}점</span>
                 </div>
                 <p className="mt-5 text-xs text-gray-500 [overflow-wrap:anywhere]">
-                  {product.origin === "sample" ? "예시" : "직접 등록"} · {product.brand}
+                  {product.origin === "sample" ? "예시" : product.origin === "seller" ? (product.sellerDataKind === "seller_provided" ? "판매자 제공 · 미검증" : "판매자 예시") : "직접 등록"} · {product.brand}
                 </p>
                 <h4 className="mt-1 text-lg font-bold [overflow-wrap:anywhere]">{product.name}</h4>
                 <div className="mt-2 flex flex-wrap items-baseline justify-between gap-1">
@@ -600,6 +619,7 @@ export default function Home() {
                     })}
                   </tbody>
                 </table>
+                {product.origin !== "local" && <Link className="mt-4 inline-block text-sm underline" href={`/my-fit/feedback?product=${encodeURIComponent(product.modelKey)}&size=${encodeURIComponent(product.optionKey)}`}>착용 결과 기록</Link>}
                 {hasKeyMeasurements && !meetsLimits(matches[index]) && (
                   <p className="mt-3 text-xs font-semibold text-amber-800">허리 또는 총장 차이가 필터 범위를 넘어요.</p>
                 )}
@@ -617,7 +637,8 @@ export default function Home() {
         <div className="rounded-2xl border border-gray-200 bg-white p-6 md:p-10">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-2xl font-bold" id="register-title">상품 직접 등록</h3>
-            <Link className="text-sm text-black underline underline-offset-4" href="/seller/import">판매자 CSV 미리보기</Link>
+            <Link className="text-sm text-black underline underline-offset-4" href="/seller/import">기존 CSV 미리보기</Link>
+            <Link className="ml-3 text-sm text-black underline underline-offset-4" href="/seller/catalog">판매자 실측 카탈로그</Link>
           </div>
           <p className="mt-2 text-sm leading-6 text-gray-600">
             등록한 바지는 이 브라우저에 저장됩니다. 미분류 상품은 해당 필터가 전체일 때만 표시됩니다.

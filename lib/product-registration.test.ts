@@ -9,6 +9,7 @@ import * as pantsSearch from "./pants/search";
 import * as myFitCatalog from "./my-fit/catalog";
 import * as myFitStorage from "./my-fit/storage";
 import * as productStorage from "./product-storage";
+import * as fitProfile from "./fit-profile/profile";
 
 type Control = { value: string; valueAsNumber: number; validity: { badInput: boolean } };
 type NumberFields = { querySelectorAll: (selector: string) => Control[] };
@@ -113,6 +114,7 @@ function mountPage(wardrobe: string | null = null) {
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "next/link": { __esModule: true, default: "a" },
     "../lib/product-search": productSearch,
+    "../lib/fit-profile/profile": fitProfile,
     "../lib/product-storage": productStorage,
     "../lib/pants/attributes": pantsAttributes,
     "../lib/pants/catalog": pantsCatalog,
@@ -475,8 +477,9 @@ test("예시 실측으로 검색한 뒤 대상과 종류를 바로 좁히고 기
   assert.deepEqual(page.searchValues(), ["35", "46", "29", "29", "21", "99"]);
   page.click("비슷한 사이즈 찾기");
   // All models except the reference, plus one saved legacy product.
-  assert.equal(page.cards().length, pantsCatalog.sampleModels.length);
+  assert.equal(page.cards().length, pantsCatalog.sampleModels.length + pantsCatalog.sellerModels.length);
   assert.doesNotMatch(page.searchResults(), /Basic Straight Denim/);
+  assert.match(page.searchResults(), /DEMO STORE.*와이드 데님 팬츠/);
   page.click("여성");
   page.click("슬랙스");
   assert.equal(page.cards().length, 3);
@@ -486,7 +489,7 @@ test("예시 실측으로 검색한 뒤 대상과 종류를 바로 좁히고 기
   assert.equal(page.searchValues()[0], "13.78");
   assert.equal(page.cards().length, 3);
   page.click("필터 초기화");
-  assert.equal(page.cards().length, pantsCatalog.sampleModels.length);
+  assert.equal(page.cards().length, pantsCatalog.sampleModels.length + pantsCatalog.sellerModels.length);
   page.click("남성 치노 L");
   assert.equal(page.cards().length, 0);
   page.click("CM");

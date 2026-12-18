@@ -1,0 +1,12 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import { catalogFeedbackCandidate,createWearFeedback,readFeedback } from "./feedback";
+import {sampleOptions} from "../pants/catalog";
+import type {FitProfile} from "../fit-profile/profile";
+const demo=catalogFeedbackCandidate(sampleOptions[0]);
+const actual={...demo,source:"seller_provided" as const};
+const profile:FitProfile={version:1,body:{heightCm:175,weightKg:70,shoeMm:260},confirmed:true,measurementsCm:{waist:36,hip:48,thigh:30}};
+const base={id:"1",recordedAt:"2026-12-18T08:00:00Z", outcome:"good" as const,disposition:"kept" as const,parts:{},profile,includeBody:true,includeReference:true,triedOn:true};
+test("demo feedback remains separate and never includes personal profile",()=>{const result=createWearFeedback({...base,candidate:demo});assert.equal(result?.mode,"demo");assert.equal(result?.body,undefined);assert.equal(result?.referenceCm,undefined);});
+test("actual wear requires confirmation and optional data requires consent",()=>{assert.equal(createWearFeedback({...base,candidate:actual,triedOn:false}),null);const result=createWearFeedback({...base,candidate:actual,includeBody:false,includeReference:false});assert.equal(result?.mode,"actual");assert.equal(result?.body,undefined);assert.equal(result?.referenceScore,undefined);});
+test("actual record snapshots measurements and excludes shoe data",()=>{const result=createWearFeedback({...base,candidate:actual});assert.deepEqual(result?.body,{heightCm:175,weightKg:70});assert.equal(result?.referenceScore,100);assert.deepEqual(readFeedback(JSON.stringify([result])),[result]);assert.equal(readFeedback("malformed"),null);});
