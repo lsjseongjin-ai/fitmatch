@@ -1,6 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import "./size-check.css";
+import Link from "next/link";
+import { createMyFitStore } from "../../lib/my-fit/storage";
+import { confirmedReferences, wardrobeReferences, type FitChoice } from "../../lib/embed/references";
+import { fitReferencesKey } from "../../lib/fit-intake/references";
 import { readFitProfile, profileSearchInputs } from "../../lib/fit-profile/profile";
 import { useSearchParams } from "next/navigation";
 import { getEmbedProduct, recommendEmbedSize } from "../../lib/embed/recommendation";
@@ -24,68 +29,107 @@ export default function FitWidget() {
   return <SizeForm key={model.modelKey + (showExample ? ":example" : "")} model={model} showExample={showExample} />;
 }
 
-function SizeForm({ model, showExample }: { model: NonNullable<ReturnType<typeof getEmbedProduct>>; showExample: boolean }) {
+export function SizeForm({ model, showExample, standalone = false }: { model: NonNullable<ReturnType<typeof getEmbedProduct>>; showExample: boolean; standalone?: boolean }) {
   const [values, setValues] = useState(showExample ? example : empty);
-  const [profileFeedback, setProfileFeedback] = useState(showExample ? "합성 예시 치수로 비교한 결과입니다. 원하는 치수로 수정할 수 있습니다." : "");
+  const [source, setSource] = useState(showExample ? "합성 예시 · 데일리 팬츠 28" : "");
+  const [message, setMessage] = useState("");
+  const [manual, setManual] = useState(false);
+  const [references, setReferences] = useState<FitChoice[] | null>(null);
+  const [result, setResult] = useState<ReturnType<typeof recommendEmbedSize> | null>(() => showExample ? recommendEmbedSize(model.modelKey, demoInputs) : null);
+
+  function compare(inputs: SearchInputs, label: string) {
+    setValues(Object.fromEntries(productMeasurementKeys.map((key) => [key, inputs[key]?.raw ?? ""])) as typeof empty);
+    setSource(label);
+    setMessage("");
+    setManual(false);
+    setResult(recommendEmbedSize(model.modelKey, inputs));
+  }
+
   function loadFitProfile() {
     try {
       const profile = profileSearchInputs(readFitProfile(window.localStorage));
-      if (!profile) { setProfileFeedback("저장된 내 핏이 없거나 이 쇼핑몰에서는 읽을 수 없습니다. FITMATCH에서 프로필을 등록하거나 직접 입력하세요."); return; }
-      setValues(Object.fromEntries(productMeasurementKeys.map((key) => [key, profile[key]?.raw ?? ""])) as typeof empty);
-      setResult(null);
-      setProfileFeedback("저장한 실제 바지 실측을 불러왔습니다.");
-    } catch { setProfileFeedback("브라우저에서 프로필을 읽을 수 없습니다."); }
+      if (!profile) { setMessage("확인된 바지 실측 프로필이 없습니다. MY FIT에 내 옷을 등록하거나 예시로 체험해 주세요."); return; }
+      compare(profile, "저장된 핏 프로필 · 확인된 의류 실측");
+    } catch { setMessage("이 브라우저에서 프로필을 읽을 수 없습니다."); }
   }
-  const [result, setResult] = useState<ReturnType<typeof recommendEmbedSize> | null>(() => showExample ? recommendEmbedSize(model.modelKey, demoInputs) : null);
+
+  function loadWardrobe() {
+    const store = createMyFitStore(() => window.localStorage, () => undefined);
+    store.reload();
+    const snapshot = store.getSnapshot();
+    let confirmed: ReturnType<typeof confirmedReferences> = null;
+    try { confirmed = confirmedReferences(window.localStorage.getItem(fitReferencesKey)); } catch { /* Storage unavailable */ }
+    const available = [...(confirmed ?? []), ...(snapshot.status === "ready" ? wardrobeReferences(snapshot.entries) : [])];
+    setReferences(available);
+    setMessage(snapshot.status !== "ready" || confirmed === null ? "일부 저장 데이터를 읽을 수 없습니다." : available.length ? "" : "비교 가능한 실측이 연결된 옷이 없습니다. MY FIT에 등록하거나 핏 프로필을 이용해 주세요.");
+  }
+
   function update(key: MeasurementKey, value: string) {
     setValues((old) => ({ ...old, [key]: value }));
-    setProfileFeedback("");
+    setSource("");
+    setMessage("");
     setResult(null);
   }
+
+  function reset() {
+    setValues(empty); setResult(null); setSource(""); setMessage(""); setManual(false); setReferences(null);
+  }
+
   const best = result?.status === "success" ? result.results[0] : undefined;
+  const button = "sc-button";
   return (
-    <main className="mx-auto w-full max-w-lg bg-white p-4 text-neutral-900 sm:p-5" lang="ko">
-      <div className="mb-4 border-b border-neutral-200 pb-3">
-        <p className="text-xs font-semibold tracking-wide text-neutral-500">FITMATCH · 데모</p>
-        <h1 className="mt-1 text-xl font-bold">나에게 맞는 사이즈 찾기</h1>
-        <p className="mt-1 text-sm">{model.brand} · {model.name}</p>
+    <div className="sc-widget" lang="ko">
+      <div className="sc-widget-header">
+        <p className="sc-meta">FITMATCH · {"dataKind" in model && model.dataKind === "seller_provided" ? "판매자 제공 실측" : "예시 상품"}</p>
+        <h2 className="sc-title">나에게 맞는 사이즈 찾기</h2>
+        <p className="sc-product">{model.brand} · {model.name}</p>
       </div>
-      <p className="mb-3 text-sm text-neutral-600">잘 맞는 바지의 실측을 cm로 입력하세요. 허리·엉덩이·허벅지·밑단은 단면 기준입니다.</p>
-      <form onSubmit={(event) => {
+      <p className="sc-prompt">비교할 내 옷을 선택하세요.</p>
+      <div className="sc-choices">
+        <button type="button" className={button} onClick={loadWardrobe}>MY FIT 옷장에서 선택</button>
+        <button type="button" className={button} onClick={loadFitProfile}>저장된 핏으로 비교</button>
+        <button type="button" className={button} onClick={() => compare(demoInputs, "합성 예시 · 데일리 팬츠 28")}>예시로 바로 비교</button>
+        <button type="button" className={button} aria-expanded={manual} aria-controls="manual-measurements" onClick={() => setManual(!manual)}>실측 직접 입력 {manual ? "−" : "+"}</button>
+      </div>
+      {references && references.length > 0 && <div className="sc-references">
+        {references.map((reference) => <button className="sc-reference" key={reference.id} onClick={() => compare(reference.inputs, reference.label + (reference.kind === "demo" ? " · 예시 실측" : " · 확인된 실측"))}>{reference.label} <span className="sc-muted">· {reference.kind === "demo" ? "예시 실측" : "확인된 실측"}</span></button>)}
+      </div>}
+      {message && <div role="status" className="sc-message">{message}{standalone && <Link href="/my-fit/import" className="sc-block-link">내 옷 등록하기</Link>}</div>}
+      {manual && <form id="manual-measurements" className="sc-manual" onSubmit={(event) => {
         event.preventDefault();
         const inputs: SearchInputs = Object.fromEntries(productMeasurementKeys.map((key) => [key, createSearchInput(values[key], "cm")]));
-        setResult(recommendEmbedSize(model.modelKey, inputs));
+        setSource("직접 입력한 바지 실측"); setResult(recommendEmbedSize(model.modelKey, inputs)); setMessage("");
       }}>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {productMeasurementKeys.map((key) => <label key={key} className="block text-xs font-medium text-neutral-700">
+        <p className="sc-manual-hint">잘 맞는 바지의 실측을 최소 3개 입력하세요. 허리·엉덩이·허벅지·밑단은 단면입니다.</p>
+        <div className="sc-fields">
+          {productMeasurementKeys.map((key) => <label key={key} className="sc-field">
             {labels[key]} (cm)
-            <input className="mt-1 w-full min-w-0 rounded-md border border-neutral-300 px-2 py-2" type="number" min="0.1" step="any" inputMode="decimal" value={values[key]} onChange={(e) => update(key, e.target.value)} />
+            <input className="sc-input" type="number" min="0.1" step="any" inputMode="decimal" value={values[key]} onChange={(e) => update(key, e.target.value)} />
           </label>)}
         </div>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <button type="button" className="rounded-md border border-neutral-300 px-3 py-2 text-sm font-semibold" onClick={loadFitProfile}>내 핏 불러오기</button>
-          <button type="button" className="rounded-md border border-neutral-300 px-3 py-2 text-sm" onClick={() => { setValues(example); setResult(null); setProfileFeedback("합성 예시 치수입니다."); }}>예시 입력</button>
-          <button type="button" className="rounded-md border border-neutral-300 px-3 py-2 text-sm" onClick={() => { setValues(empty); setResult(null); setProfileFeedback(""); }}>초기화</button>
-          <button type="submit" className="flex-1 rounded-md bg-neutral-900 px-4 py-2 text-sm font-semibold text-white">사이즈 비교</button>
-        </div>
-      </form>
-      {profileFeedback && <p role="status" className="mt-2 text-xs text-neutral-600">{profileFeedback}</p>}
+        <button type="submit" className="sc-submit">사이즈 비교</button>
+      </form>}
       <div aria-live="polite">
-        {result?.status === "error" && <p className="mt-3 text-sm text-red-700" role="alert">3개 이상의 올바른 실측값을 입력해 주세요.</p>}
-        {best && result?.status === "success" && <section className="mt-4 rounded-lg border border-neutral-200 p-3">
-          <p className="text-xs text-neutral-600">입력한 {Object.keys(result.measurementsCm).length}개 치수 기준 가장 유사한 사이즈</p>
-          <p className="mt-1 text-2xl font-bold">{best.product.sizeLabel} <span className="text-base font-medium">· {best.score}점</span></p>
-          <dl className="mt-2 grid grid-cols-2 gap-1 text-sm">
-            {productMeasurementKeys.filter((key) => best.differences[key] !== undefined).map((key) => <div key={key} className="flex flex-wrap justify-between gap-1"><dt>{labels[key]}</dt><dd>{best.differences[key]! > 0 ? "+" : ""}{best.differences[key]!.toFixed(1)} cm</dd></div>)}
-          </dl>
-          <p className="mt-3 text-xs font-semibold">다른 사이즈 비교</p>
-          <ul className="mt-1 divide-y divide-neutral-100 text-sm">
-            {result.results.map((item) => <li key={item.product.optionKey} className="flex justify-between py-1"><span>{item.product.sizeLabel}{item === best ? " (추천)" : ""}</span><span>{item.score}점</span></li>)}
-          </ul>
-          <a className="mt-3 inline-block text-sm underline" href={`/my-fit/feedback?product=${encodeURIComponent(best.product.modelKey)}&size=${encodeURIComponent(best.product.optionKey)}`}>착용 결과 기록</a>
+        {result?.status === "error" && <p className="sc-error" role="alert">3개 이상의 올바른 실측값을 입력해 주세요.</p>}
+        {best && result?.status === "success" && <section className="sc-results">
+          <p className="sc-muted">비교 기준: {source}</p>
+          <div className="sc-recommendation">
+            <div><p className="sc-label">실측 기준 추천 사이즈</p><p className="sc-size">{best.product.sizeLabel}</p></div>
+            <div className="sc-right"><p className="sc-score">{best.score}<span className="sc-label">점</span></p><p className="sc-muted">실측 유사도</p></div>
+          </div>
+          <div className="sc-table-wrap">
+            <table className="sc-table">
+              <caption className="sc-table-caption">부위별 비교 (cm)</caption>
+              <thead className="sc-table-head"><tr><th className="sc-left">부위</th><th className="sc-right">내 옷</th><th className="sc-right">상품</th><th className="sc-right">차이</th></tr></thead>
+              <tbody>{productMeasurementKeys.filter((key) => best.differences[key] !== undefined).map((key) => <tr className="sc-table-row" key={key}><th scope="row" className="sc-left">{labels[key]}</th><td className="sc-right">{result.measurementsCm[key]?.toFixed(1)}</td><td className="sc-right">{best.product.measurements[key].toFixed(1)}</td><td className="sc-right">{best.differences[key]! > 0 ? "+" : ""}{best.differences[key]!.toFixed(1)}</td></tr>)}</tbody>
+            </table>
+          </div>
+          <h3 className="sc-rank-heading">사이즈별 유사도</h3>
+          <ul className="sc-ranking">{result.results.map((item) => <li key={item.product.optionKey} className="sc-rank"><span>{item.product.sizeLabel}{item === best ? " · 추천" : ""}</span><span className="sc-numeric">{item.score}점</span></li>)}</ul>
+          <div className="sc-result-links"><a className="sc-link" href={`/my-fit/feedback?product=${encodeURIComponent(best.product.modelKey)}&size=${encodeURIComponent(best.product.optionKey)}`}>착용 결과 기록</a><button type="button" onClick={reset} className="sc-link">다시 비교</button></div>
         </section>}
       </div>
-      <p className="mt-3 text-xs leading-relaxed text-neutral-500">{"dataKind" in model && model.dataKind === "seller_provided" ? "판매자가 제공한 치수입니다. 착용 정확도는 검증되지 않았습니다." : "합성 상품으로 검증하는 데모입니다."} 점수는 입력한 의류 실측의 유사도이며, 실제 착용 적합성을 보장하지 않습니다. 비교에 입력한 치수는 이 화면에서만 계산하며, 저장된 프로필을 불러올 수 있습니다.</p>
-    </main>
+      <p className="sc-disclaimer">점수는 의류 실측 유사도이며 실제 착용 적합성을 보장하지 않습니다. 저장된 데이터는 이 사이트에서 읽을 수 있는 경우에만 불러옵니다.</p>
+    </div>
   );
 }

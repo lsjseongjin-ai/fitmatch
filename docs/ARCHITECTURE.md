@@ -8,7 +8,7 @@
 - `lib/product-storage.ts`가 `fitmatch-products`를 읽고 JSON 구조와 레코드를 검증한다. 새 등록은 `fitmatch-products:write` 배타 잠금 안에서 최신 배열을 다시 읽어 검증하고, 충돌하지 않는 숫자 ID를 선택해 저장한다. 저장소가 손상됐거나 읽기에 실패하면 원문을 보존하고 추가 저장을 차단한다. Web Locks를 사용할 수 없어도 같은 등록 요청은 저장하지 않는다. [저장 키와 잠금 이름](../lib/product-storage.ts#L4) · [읽기 검증](../lib/product-storage.ts#L112) · [잠금 중 저장](../lib/product-storage.ts#L164) · [잠금 요청](../lib/product-storage.ts#L197)
 - 무신사 실측 변환기는 호출자가 제공한 JSON을 오프라인으로 변환한다. 반소매티셔츠와 바지의 카테고리·측정 항목을 매핑하고 확인된 단위로 정규화한다. 유효 범위를 제공하면 규약과 수치도 검사한다. 변환 결과의 출처 검증은 `unverified`, 재사용 권한은 `unknown`, 비교 자격은 `false`이며 테스트는 합성 응답을 사용한다. 화면 검색과 변환기의 연결은 향후 작업이다. [매핑](../lib/measurements/musinsa.ts#L13) · [단위·범위 검사](../lib/measurements/musinsa.ts#L189) · [결과 상태](../lib/measurements/musinsa.ts#L333) · [합성 테스트](../lib/measurements/musinsa.test.ts)
 
-[바지 예시](../lib/pants/catalog.ts)는 홈과 MY FIT이 공유한다. [바지 필터](../lib/pants/search.ts)는 정렬된 사이즈 목록에서 대상과 종류, 선택한 치수 조건을 통과한 첫 옵션을 모델별로 선택한다. 옷장은 예시 모델과 사이즈가 명확하게 일치할 때만 예시 실측을 연결한다. 판매자 CSV는 미리보기까지만 지원한다. 실제 상품 식별과 SIZE CHECK, 판매자 공개 기능, 외부 조회와 공유 카탈로그 축적은 후속 범위다. 서버 API, 데이터베이스, 인증, 이미지 저장도 도입 전이다. 외부 상품 데이터의 조회·저장·재사용 권한은 모두 미검증이다.
+[바지 예시](../lib/pants/catalog.ts)는 홈과 MY FIT이 공유한다. [바지 필터](../lib/pants/search.ts)는 정렬된 사이즈 목록에서 대상과 종류, 선택한 치수 조건을 통과한 첫 옵션을 모델별로 선택한다. 옷장은 예시 모델과 사이즈가 명확하게 일치할 때만 예시 실측을 연결한다. 판매자 실측 피드는 로컬 CLI로 게시한다. 독립 SIZE CHECK와 위젯은 공용 카탈로그에서 한 모델을 선택해 같은 비교 폼과 엔진을 호출한다. 서버 라우트는 개발용 OCR에 쓰며, 외부 상품 조회, 운영 DB·인증·이미지 저장과 판매자별 공개 권한은 후속 범위다. [현재 데이터 흐름](PROJECT_STATUS.md) 외부 상품 데이터의 조회·저장·재사용 권한은 모두 미검증이다.
 
 ## 목표 구조 제안
 

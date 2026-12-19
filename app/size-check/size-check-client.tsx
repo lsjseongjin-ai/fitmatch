@@ -1,0 +1,56 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { lookupProductUrl, searchCatalogProducts, type ProductLookup } from "../../lib/fit-intake/lookup";
+import { getEmbedProduct } from "../../lib/embed/recommendation";
+import { SizeForm } from "../embed/widget";
+
+export default function SizeCheckClient() {
+  const [query, setQuery] = useState("");
+  const [matches, setMatches] = useState<ProductLookup[] | null>(null);
+  const [chosen, setChosen] = useState("");
+  const model = getEmbedProduct(chosen);
+  function find(raw: string) {
+    const value = raw.trim();
+    setChosen("");
+    const byUrl = /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(value);
+    const exact = byUrl ? lookupProductUrl(value) : null;
+    const found = byUrl ? (exact ? [exact] : []) : searchCatalogProducts(value);
+    setMatches(found);
+    if (found.length === 1) setChosen(found[0].modelKey);
+  }
+
+  return <main className="sc-page">
+    <header className="sc-header">
+      <div className="sc-header-inner">
+        <Link href="/" className="sc-logo">FITMATCH</Link>
+        <nav className="sc-nav"><Link href="/my-fit">MY FIT</Link><Link href="/fit-search">상품 찾기</Link></nav>
+      </div>
+    </header>
+    <div className="sc-main">
+      <section>
+        <h1 className="sc-page-title">구매 전 사이즈 확인</h1>
+        <p className="sc-description">사고 싶은 바지를 찾고, 잘 맞는 내 옷과 비교하세요.</p>
+        <form className="sc-search" onSubmit={(e) => { e.preventDefault(); find(query); }}>
+          <label htmlFor="check-query" className="sc-search-label">브랜드·상품명 또는 상품 URL</label>
+          <input id="check-query" value={query} onChange={(e) => { setQuery(e.target.value); setMatches(null); setChosen(""); }} placeholder="예: Basic Straight Denim" required className="sc-search-input" />
+          <button type="submit" className="sc-search-button">검색</button>
+        </form>
+        <div className="sc-quick">
+          {["Basic Straight Denim", "데님", "DEMO STORE"].map((name) => <button type="button" key={name} onClick={() => { setQuery(name); find(name); }} className="sc-button">{name}</button>)}
+        </div>
+        <p className="sc-search-note">현재 등록된 상품만 검색합니다. 외부 쇼핑몰을 실시간 조회하지 않습니다.</p>
+      </section>
+      {matches !== null && <section aria-live="polite" className="sc-matches">
+        <h2 className="sc-match-heading">검색 결과 {matches.length}개</h2>
+        {!matches.length && <div className="sc-empty">등록된 상품이 없습니다. 다른 상품명으로 검색하거나 예시 상품으로 체험해 보세요.</div>}
+        {matches.map((item) => <button type="button" key={item.modelKey} onClick={() => setChosen(item.modelKey)} aria-pressed={chosen === item.modelKey} className="sc-match">
+          <span className="sc-match-name"><span className="sc-meta">{item.brand} · {item.kind === "demo" ? "예시 상품" : "판매자 제공"}</span><strong className="sc-match-title">{item.name}</strong></span>
+          <span className="sc-count">{item.sizes.length}개 사이즈 {chosen === item.modelKey ? "✓" : "→"}</span>
+        </button>)}
+      </section>}
+      {model && <section className="sc-check-panel"><SizeForm key={model.modelKey} model={model} showExample={false} standalone /></section>}
+    </div>
+  </main>;
+}

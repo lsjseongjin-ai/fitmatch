@@ -28,7 +28,7 @@ export default function Home() {
         <div className={"fm-headerInner"}>
           <Link href="/" className={"fm-logo"} aria-label="FITMATCH 홈">fitmatch<span>.</span></Link>
           <nav className={"fm-nav"} aria-label="서비스 메뉴">
-            <a href="#solution">사이즈 솔루션</a>
+            <Link href="/size-check">사이즈 확인</Link>
             <a href="#for-shops">쇼핑몰 연동</a>
             <Link href="/fit-search">맞춤 상품 검색</Link>
           </nav>
@@ -47,7 +47,7 @@ export default function Home() {
             <p className={"fm-heroDescription"}>가장 잘 맞는 내 옷이 기준이 됩니다. 구매 전 실측을 비교해 알맞은 사이즈를 찾고, 사이즈표 앞에서의 고민을 덜어보세요.</p>
             <div className={"fm-actions"}>
               <DemoLink />
-              <Link className={"fm-textLink"} href="/fit-search">내 핏과 비슷한 옷 찾기 <span aria-hidden="true">→</span></Link>
+              <Link className={"fm-textLink"} href="/size-check">구매할 상품 사이즈 확인 <span aria-hidden="true">→</span></Link>
             </div>
             <p className={"fm-smallNote"}>가입이나 실측 입력 없이 예시로 먼저 체험할 수 있어요.</p>
           </div>

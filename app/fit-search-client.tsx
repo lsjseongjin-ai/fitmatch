@@ -338,7 +338,7 @@ export default function FitSearch() {
             <a href="#register" className="hover:text-gray-500">
               상품 등록
             </a>
-            <Link href="/" className="hover:text-gray-500">서비스 소개</Link>
+            <Link href="/size-check" className="hover:text-gray-500">사이즈 확인</Link>
           </nav>
 
           <div className="flex items-center gap-3 sm:gap-5">
