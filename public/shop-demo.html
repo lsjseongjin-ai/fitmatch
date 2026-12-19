@@ -7,7 +7,7 @@
 *{box-sizing:border-box}body{font-family:system-ui,sans-serif;margin:0;background:#f5f5f2;color:#222}header{padding:20px 5%;background:#fff;border-bottom:1px solid #ddd;font-weight:650}main{max-width:860px;margin:32px auto;padding:0 18px}.product{background:white;padding:24px;border:1px solid #ddd;border-radius:12px}h1{margin:8px 0}label{display:block;margin:16px 0 8px;font-size:14px}select,button{font:inherit;padding:10px 12px;border:1px solid #aaa;border-radius:6px;background:white}select{max-width:100%}button{cursor:pointer;background:#222;color:white}iframe{display:block;width:100%;height:780px;border:1px solid #ddd;border-radius:8px;margin-top:16px;background:white}.note{font-size:13px;color:#666}details{margin-top:20px}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eee;padding:12px;font-size:12px}@media(max-width:460px){iframe{height:970px}.product{padding:12px}main{padding:0 10px}}
 </style>
 </head>
-<body><header>DEMO SHOP</header><main><section class="product">
+<body><header>DEMO SHOP <a href="/" style="float:right;color:inherit;font-size:14px">FITMATCH 홈</a></header><main><section class="product">
 <p class="note">가상의 상품 상세 페이지 — 실제 판매 페이지가 아닙니다.</p>
 <label for="product">상품 선택</label><select id="product"><option value="sample-pants-7">Basic Straight Denim</option><option value="sample-pants-5">Minimal Slacks</option><option value="sample-pants-12">라이트 카고 팬츠</option><option value="seller-demo-store-001">DEMO STORE 와이드 데님 팬츠</option></select>
 <h1 id="name">Basic Straight Denim</h1><p id="price">55,000원</p><p>구매 전 내 옷의 실측으로 사이즈를 비교해 보세요.</p>
@@ -16,7 +16,8 @@
 <details><summary>쇼핑몰 삽입 코드 보기</summary><pre id="snippet"></pre><p class="note">데모 주소입니다. 운영 시 HTTPS 주소와 제휴 상품 식별자로 교체해야 합니다.</p></details>
 </section></main><script>
 const select=document.getElementById('product'),frame=document.getElementById('frame'),widget=document.getElementById('widget'),toggle=document.getElementById('toggle');
+const preview=new URLSearchParams(location.search).get('preview')==='1';
 const prices={'sample-pants-7':'55,000원','sample-pants-5':'65,000원','sample-pants-12':'63,000원','seller-demo-store-001':'59,000원'};
-function refresh(){const url=new URL('/embed',location.origin);url.searchParams.set('product',select.value);document.getElementById('name').textContent=select.selectedOptions[0].textContent;document.getElementById('price').textContent=prices[select.value];document.getElementById('snippet').textContent='<iframe src="'+url.href+'" title="FITMATCH 사이즈 추천" width="100%" height="780" loading="lazy" sandbox="allow-scripts allow-same-origin"></iframe>';if(!widget.hidden)frame.src=url.href;}
-toggle.addEventListener('click',()=>{widget.hidden=!widget.hidden;toggle.setAttribute('aria-expanded',String(!widget.hidden));toggle.textContent=widget.hidden?'FITMATCH로 내 사이즈 찾기':'추천 닫기';if(!widget.hidden)refresh();});select.addEventListener('change',refresh);refresh();
+function refresh(){const url=new URL('/embed',location.origin);url.searchParams.set('product',select.value);document.getElementById('name').textContent=select.selectedOptions[0].textContent;document.getElementById('price').textContent=prices[select.value];document.getElementById('snippet').textContent='<iframe src="'+url.href+'" title="FITMATCH 사이즈 추천" width="100%" height="780" loading="lazy" sandbox="allow-scripts allow-same-origin"></iframe>';if(!widget.hidden){if(preview)url.searchParams.set('example','1');frame.src=url.href;}}
+toggle.addEventListener('click',()=>{widget.hidden=!widget.hidden;toggle.setAttribute('aria-expanded',String(!widget.hidden));toggle.textContent=widget.hidden?'FITMATCH로 내 사이즈 찾기':'추천 닫기';if(!widget.hidden)refresh();});select.addEventListener('change',refresh);if(preview){widget.hidden=false;toggle.setAttribute('aria-expanded','true');toggle.textContent='추천 닫기';}refresh();
 </script></body></html>

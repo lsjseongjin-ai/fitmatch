@@ -52,7 +52,7 @@ function text(content: Content): string {
 
 // Execute the actual page handlers against in-memory hooks, controls and storage.
 // This does not model how a browser emits events or sanitizes number inputs.
-const pageSource = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
+const pageSource = readFileSync(new URL("../app/fit-search-client.tsx", import.meta.url), "utf8");
 const pageCode = ts.transpileModule(pageSource, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
 }).outputText;

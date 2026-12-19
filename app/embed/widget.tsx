@@ -4,6 +4,7 @@ import { useState } from "react";
 import { readFitProfile, profileSearchInputs } from "../../lib/fit-profile/profile";
 import { useSearchParams } from "next/navigation";
 import { getEmbedProduct, recommendEmbedSize } from "../../lib/embed/recommendation";
+import { demoInputs, demoValues } from "../../lib/embed/demo";
 import { createSearchInput, type SearchInputs } from "../../lib/product-search";
 import { productMeasurementKeys, type MeasurementKey } from "../../lib/product-storage";
 
@@ -12,18 +13,20 @@ const labels: Record<MeasurementKey, string> = {
   rise: "밑위", hem: "밑단 단면", length: "총장",
 };
 const empty = { waist: "", hip: "", thigh: "", rise: "", hem: "", length: "" };
-const example = { waist: "35", hip: "46", thigh: "29", rise: "29", hem: "21", length: "99" };
+const example = demoValues;
 
 export default function FitWidget() {
-  const key = useSearchParams().get("product");
+  const params = useSearchParams();
+  const key = params.get("product");
+  const showExample = params.get("example") === "1";
   const model = getEmbedProduct(key);
   if (!model) return <main className="p-4 text-sm" role="alert">등록된 상품을 찾을 수 없습니다. 상품 식별자를 확인해 주세요.</main>;
-  return <SizeForm key={model.modelKey} model={model} />;
+  return <SizeForm key={model.modelKey + (showExample ? ":example" : "")} model={model} showExample={showExample} />;
 }
 
-function SizeForm({ model }: { model: NonNullable<ReturnType<typeof getEmbedProduct>> }) {
-  const [values, setValues] = useState(empty);
-  const [profileFeedback, setProfileFeedback] = useState("");
+function SizeForm({ model, showExample }: { model: NonNullable<ReturnType<typeof getEmbedProduct>>; showExample: boolean }) {
+  const [values, setValues] = useState(showExample ? example : empty);
+  const [profileFeedback, setProfileFeedback] = useState(showExample ? "합성 예시 치수로 비교한 결과입니다. 원하는 치수로 수정할 수 있습니다." : "");
   function loadFitProfile() {
     try {
       const profile = profileSearchInputs(readFitProfile(window.localStorage));
@@ -33,7 +36,7 @@ function SizeForm({ model }: { model: NonNullable<ReturnType<typeof getEmbedProd
       setProfileFeedback("저장한 실제 바지 실측을 불러왔습니다.");
     } catch { setProfileFeedback("브라우저에서 프로필을 읽을 수 없습니다."); }
   }
-  const [result, setResult] = useState<ReturnType<typeof recommendEmbedSize> | null>(null);
+  const [result, setResult] = useState<ReturnType<typeof recommendEmbedSize> | null>(() => showExample ? recommendEmbedSize(model.modelKey, demoInputs) : null);
   function update(key: MeasurementKey, value: string) {
     setValues((old) => ({ ...old, [key]: value }));
     setProfileFeedback("");

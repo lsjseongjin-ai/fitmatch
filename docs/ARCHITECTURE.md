@@ -2,9 +2,9 @@
 
 ## 현재 코드에서 확인한 사실
 
-- Next.js App Router의 홈 Client Component가 입력·오류·결과를 표시한다. 비교 대상은 가상 바지 19개 모델의 71개 사이즈와 브라우저에 직접 등록한 상품이다. [홈과 저장소 구독](../app/page.tsx#L101) · [가상 상품](../lib/pants/catalog.ts) · [검색 실행](../app/page.tsx#L283)
+- Next.js App Router의 맞춤 상품 검색 Client Component가 입력·오류·결과를 표시한다. 비교 대상은 가상 바지 19개 모델의 71개 사이즈와 브라우저에 직접 등록한 상품이다. [검색 화면과 저장소 구독](../app/fit-search-client.tsx#L101) · [가상 상품](../lib/pants/catalog.ts) · [검색 실행](../app/fit-search-client.tsx#L283)
 - `lib/product-search.ts`가 입력을 검증하고 유효한 실측 3개 이상에서 고정 가중치와 허용치로 점수와 순위를 계산한다. 검색 성공 시점의 입력, 정규화 cm 값, 비교 결과를 스냅샷에 담는다. cm/inch 전환은 표시값을 바꾸며 입력 원문과 계산에 사용한 cm를 보존한다. [입력과 표시](../lib/product-search.ts#L31) · [점수 계산](../lib/product-search.ts#L77) · [검색 스냅샷](../lib/product-search.ts#L100)
-- 등록은 유효한 상품 정보와 사이즈마다 양의 유한한 cm 실측 여섯 개를 받으며 가격은 0 이상의 유한한 수를 허용한다. 등록 초기화는 입력과 등록 시도 오류를 지우고 검색 상태와 저장 상품을 보존한다. 저장 완료 후에 성공을 알리고, 저장 대기 중에는 등록과 등록 초기화를 차단한다. [등록 검증과 저장](../app/page.tsx#L188) · [등록 초기화](../app/page.tsx#L263) · [가격 규칙](../lib/product-storage.ts#L61)
+- 등록은 유효한 상품 정보와 사이즈마다 양의 유한한 cm 실측 여섯 개를 받으며 가격은 0 이상의 유한한 수를 허용한다. 등록 초기화는 입력과 등록 시도 오류를 지우고 검색 상태와 저장 상품을 보존한다. 저장 완료 후에 성공을 알리고, 저장 대기 중에는 등록과 등록 초기화를 차단한다. [등록 검증과 저장](../app/fit-search-client.tsx#L188) · [등록 초기화](../app/fit-search-client.tsx#L263) · [가격 규칙](../lib/product-storage.ts#L61)
 - `lib/product-storage.ts`가 `fitmatch-products`를 읽고 JSON 구조와 레코드를 검증한다. 새 등록은 `fitmatch-products:write` 배타 잠금 안에서 최신 배열을 다시 읽어 검증하고, 충돌하지 않는 숫자 ID를 선택해 저장한다. 저장소가 손상됐거나 읽기에 실패하면 원문을 보존하고 추가 저장을 차단한다. Web Locks를 사용할 수 없어도 같은 등록 요청은 저장하지 않는다. [저장 키와 잠금 이름](../lib/product-storage.ts#L4) · [읽기 검증](../lib/product-storage.ts#L112) · [잠금 중 저장](../lib/product-storage.ts#L164) · [잠금 요청](../lib/product-storage.ts#L197)
 - 무신사 실측 변환기는 호출자가 제공한 JSON을 오프라인으로 변환한다. 반소매티셔츠와 바지의 카테고리·측정 항목을 매핑하고 확인된 단위로 정규화한다. 유효 범위를 제공하면 규약과 수치도 검사한다. 변환 결과의 출처 검증은 `unverified`, 재사용 권한은 `unknown`, 비교 자격은 `false`이며 테스트는 합성 응답을 사용한다. 화면 검색과 변환기의 연결은 향후 작업이다. [매핑](../lib/measurements/musinsa.ts#L13) · [단위·범위 검사](../lib/measurements/musinsa.ts#L189) · [결과 상태](../lib/measurements/musinsa.ts#L333) · [합성 테스트](../lib/measurements/musinsa.test.ts)
 

@@ -42,6 +42,6 @@ export default function FitProfilePage() {
       <div className="flex flex-wrap gap-2"><button type="button" className={button} onClick={load}>저장된 프로필 불러오기</button><button type="submit" className="rounded-lg bg-black px-4 py-2 text-sm font-semibold text-white">내 프로필 저장</button><button type="button" className={button} onClick={() => {try {window.localStorage.removeItem(fitProfileKey); setDraft(emptyProfile()); setFeedback("이 브라우저의 프로필을 삭제했습니다.");} catch {setFeedback("삭제하지 못했습니다.");}}}>프로필 삭제</button></div>
       <p role="status" className="text-sm text-gray-700">{feedback}</p>
     </form>
-    <Link href="/" className="mt-5 inline-block text-sm font-semibold underline">핏 검색으로 돌아가기</Link>
+    <Link href="/fit-search#search" className="mt-5 inline-block text-sm font-semibold underline">핏 검색으로 돌아가기</Link>
   </main>;
 }
