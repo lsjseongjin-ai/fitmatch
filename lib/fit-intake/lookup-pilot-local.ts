@@ -1,7 +1,6 @@
 import { searchMyFitCatalog } from "../my-fit/catalog";
-import { sellerModels, publishedSellerModels } from "../pants/seller-catalog";
-import { normalizeLabel } from "../catalog/labels";
-import { describePants } from "../pants/attributes";
+import { sellerModels } from "../pants/seller-catalog";
+import { findCatalogProducts } from "./lookup";
 import type { CatalogCategory } from "../measurements/definitions";
 import { lookupWithPilot, type LocalLookupCandidate, type LookupQuery, type PilotProvider } from "./lookup-pilot";
 
@@ -21,12 +20,10 @@ export function lookupPilotLocal(query: LookupQuery): LocalLookupCandidate[] {
       sizeLabels: item.sizes.map(({ label }) => label), dataKind: "demo",
     }] : [];
   });
-  const sellers = query.kind === "url"
-    ? publishedSellerModels.filter((model) => model.productUrl === query.url)
-    : sellerModels.filter((model) => {
-      const haystack = normalizeLabel([model.brand, model.name, describePants(model)].join(" "));
-      return normalizeLabel(query.text).split(/\s+/).every((term) => haystack.includes(term));
-    });
+  const catalog = findCatalogProducts(raw, query.kind);
+  if (catalog.status === "identity_conflict") throw new Error("Ambiguous internal catalog identity");
+  const sellerKeys = new Set(catalog.products.map(({ modelKey }) => modelKey));
+  const sellers = sellerModels.filter((model) => sellerKeys.has(model.modelKey));
   return [...wardrobe, ...sellers.map((model): LocalLookupCandidate => ({
     id: model.modelKey, brand: model.brand, name: model.name, category: "pants",
     sizeLabels: model.options.flatMap(({ sizeLabel }) => sizeLabel ? [sizeLabel] : []),
