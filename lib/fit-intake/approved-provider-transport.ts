@@ -5,7 +5,9 @@ import { isIP } from "node:net";
 import { checkServerIdentity } from "node:tls";
 import type { ClientRequest, IncomingMessage } from "node:http";
 import type { ProductSource } from "../catalog/model";
-import { parsePilotQuery, permitsSourceOperation, type LookupQuery, type PilotProvider } from "./lookup-pilot";
+import { parsePilotQuery, permitsSourceOperation, type LookupQuery, type PilotProvider, type PilotResult } from "./lookup-pilot";
+
+import { preparePilotTableReview, selectPilotSize, type PilotSelection } from "./pilot-size-review";
 
 const maxResponseBytes = 256 * 1024;
 const requestTimeoutMs = 5000;
@@ -87,6 +89,36 @@ function sendJson(
   });
 }
 
+function canRead(source: ProductSource): boolean {
+  return permitsSourceOperation(source, "lookup") && permitsSourceOperation(source, "display");
+}
+
+// Shared bounded transport for discovery and measurement-table retrieval.
+async function postApprovedJson(
+  endpoint: URL, payload: object, source: ProductSource, deps: TransportDependencies,
+): Promise<unknown> {
+  if (!canRead(source)) throw new Error("provider permission required");
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error("provider deadline exceeded"));
+    }, requestTimeoutMs);
+  });
+  try {
+    const addresses = await Promise.race([deps.resolve(endpoint.hostname), deadline]);
+    if (!addresses.length || !addresses.every(isAllowedProviderAddress))
+      throw new Error("unapproved provider address");
+    if (!canRead(source)) throw new Error("provider permission required");
+    const result = await Promise.race([sendJson(endpoint, addresses[0], JSON.stringify(payload), controller.signal, deps), deadline]);
+    if (!canRead(source)) throw new Error("provider permission required");
+    return result;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export type ApprovedProviderConfig = Readonly<{
   source: ProductSource;
   // Trusted operator config. Product origins are distinct from the API endpoint.
@@ -123,21 +155,69 @@ export function createApprovedJsonProvider(
         const url = safeHttpsUrl(parsed.url);
         if (!origins.includes(url.origin)) throw new Error("unapproved product origin");
       }
-      const controller = new AbortController();
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const deadline = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
-          controller.abort();
-          reject(new Error("provider deadline exceeded"));
-        }, requestTimeoutMs);
-      });
+      return postApprovedJson(endpoint, parsed, source, deps);
+    },
+  };
+}
+
+export type ApprovedSizeTableProviderConfig = ApprovedProviderConfig & Readonly<{
+  // Explicit operator-approved table endpoint on the same API origin.
+  tableEndpoint: string;
+}>;
+
+type ProviderReviewResult =
+  | ReturnType<typeof preparePilotTableReview>
+  | { ok: false; reason: "source_failed" };
+
+export type ApprovedSizeTableProvider = PilotProvider & Readonly<{
+  reviewSize: (trustedResult: PilotResult, selection: PilotSelection) => Promise<ProviderReviewResult>;
+}>;
+
+/**
+ * Connect discovery to the existing size-table review contract. The lookup
+ * result must be loaded from trusted server state; only selection is client
+ * input. No real provider registration or persistence is performed here.
+ */
+export function createApprovedSizeTableProvider(
+  config: ApprovedSizeTableProviderConfig, deps: TransportDependencies = defaults,
+): ApprovedSizeTableProvider {
+  const discovery = createApprovedJsonProvider(config, deps);
+  const endpoint = safeHttpsUrl(config.tableEndpoint);
+  if (endpoint.origin !== safeHttpsUrl(config.endpoint).origin)
+    throw new Error("table endpoint must use approved API origin");
+  const { source } = discovery;
+  // Copy allowed origins so a consumer cannot expand the request scope by
+  // mutating the exposed discovery provider's origins array.
+  const origins = [...discovery.origins];
+  return {
+    ...discovery,
+    async reviewSize(trustedResult, selection): Promise<ProviderReviewResult> {
+      const selected = selectPilotSize(trustedResult, selection);
+      if (!selected.ok) return selected;
+      const { candidate, sizeLabel } = selected;
+      if (candidate.origin !== "external" || candidate.sourceId !== source.id || !candidate.url)
+        return { ok: false, reason: "source_mismatch" };
+      if (!canRead(source)) return { ok: false, reason: "permission_required" };
+      if (candidate.category !== "pants") return { ok: false, reason: "unsupported_category" };
+      let url: URL;
+      try { url = safeHttpsUrl(candidate.url); }
+      catch { return { ok: false, reason: "source_mismatch" }; }
+      if (!origins.includes(url.origin) || url.href !== candidate.url)
+        return { ok: false, reason: "source_mismatch" };
+      // Request the table, not the user's purchased size or personal data.
+      // Capture the selected identity before the asynchronous call.
+      const snapshot = { ...candidate, sizeLabels: [...candidate.sizeLabels] };
+      const confirmedSelection = { candidateId: snapshot.id, sourceId: snapshot.sourceId, purchasedSize: sizeLabel };
       try {
-        const addresses = await Promise.race([deps.resolve(endpoint.hostname), deadline]);
-        if (!addresses.length || !addresses.every(isAllowedProviderAddress))
-          throw new Error("unapproved provider address");
-        return await Promise.race([sendJson(endpoint, addresses[0], JSON.stringify(parsed), controller.signal, deps), deadline]);
-      } finally {
-        clearTimeout(timer);
+        const raw = await postApprovedJson(endpoint, {
+          candidateId: snapshot.id, productUrl: snapshot.url,
+        }, source, deps);
+        return preparePilotTableReview(
+          { status: "confirmation_required", candidates: [snapshot] },
+          confirmedSelection, source, raw,
+        );
+      } catch {
+        return { ok: false, reason: canRead(source) ? "source_failed" : "permission_required" };
       }
     },
   };
