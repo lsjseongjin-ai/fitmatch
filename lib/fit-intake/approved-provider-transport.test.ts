@@ -3,8 +3,8 @@ import { test } from "node:test";
 import { EventEmitter } from "node:events";
 import type { ClientRequest, IncomingMessage } from "node:http";
 import type { RequestOptions } from "node:https";
-import type { ProductSource } from "../catalog/model";
-import { createApprovedJsonProvider, isAllowedProviderAddress, type ApprovedProviderConfig } from "./approved-provider-transport";
+import { measurementProtocolVersion, type ProductSource, type PermissionStatus } from "../catalog/model";
+import { createApprovedJsonProvider, createApprovedSizeTableProvider, isAllowedProviderAddress, type ApprovedProviderConfig } from "./approved-provider-transport";
 import { lookupWithPilot } from "./lookup-pilot";
 
 const source: ProductSource = {
@@ -139,4 +139,110 @@ test("stalled HTTPS response aborts at the absolute deadline", async () => {
   await assert.rejects(createApprovedJsonProvider(config, f.deps).search({ kind: "url", url }), /deadline/);
   assert.equal(f.requests.length, 1);
   assert.equal(f.requests[0].options.signal?.aborted, true);
+});
+
+const tableConfig = { ...config, tableEndpoint: "https://api.example.invalid/size-table" };
+const selection = { candidateId: candidate.id, sourceId: source.id, purchasedSize: "27" };
+const envelope = {
+  sourceId: source.id, candidateId: candidate.id, productUrl: url, category: "pants",
+  unit: "cm", protocolVersion: measurementProtocolVersion, measurementKind: "garment",
+  retrievedAt: "2026-12-20T01:00:00Z", tableVersion: "1",
+  table: "SIZE,허리단면,엉덩이단면,허벅지단면\n27,35,48,30",
+};
+
+function tableFixture(raw: unknown = envelope, response: FakeResponse = {}) {
+  const discovery = fixture();
+  const review = fixture({ chunks: [Buffer.from(JSON.stringify(raw))], ...response });
+  const deps = {
+    resolve: discovery.deps.resolve,
+    send: (options: RequestOptions, callback: (res: IncomingMessage) => void) =>
+      (options.path === "/lookup" ? discovery : review).deps.send(options, callback),
+  };
+  return { discovery, review, deps };
+}
+
+test("approved lookup to chosen size to table review uses the same bounded transport", async () => {
+  const f = tableFixture();
+  const provider = createApprovedSizeTableProvider(tableConfig, f.deps);
+  const result = await lookupWithPilot(url, () => [], [provider]);
+  assert.equal(f.review.requests.length, 0);
+  const reviewed = await provider.reviewSize(result, selection);
+  assert.ok(reviewed.ok);
+  assert.deepEqual(reviewed.review.selectedSize, { sizeLabel: "27", measurementsCm: { waist: 35, hip: 48, thigh: 30 } });
+  assert.equal(reviewed.review.verificationStatus, "unverified");
+  assert.equal(reviewed.review.comparisonEligible, false);
+  assert.equal(f.review.requests.length, 1);
+  const req = f.review.requests[0];
+  assert.equal(req.options.path, "/size-table");
+  assert.equal(req.options.hostname, "8.8.8.8");
+  assert.deepEqual(JSON.parse(req.body), { candidateId: "d-1", productUrl: url });
+});
+
+test("table endpoint must be explicit HTTPS on the discovery API origin", () => {
+  for (const tableEndpoint of ["https://other.example.invalid/table", "http://api.example.invalid/table",
+    "https://api.example.invalid/table?token=x", "https://127.0.0.1/table"])
+    assert.throws(() => createApprovedSizeTableProvider({ ...tableConfig, tableEndpoint }));
+});
+
+test("invalid candidate, unavailable size, duplicate candidate and mismatched source never request table", async () => {
+  const f = tableFixture();
+  const provider = createApprovedSizeTableProvider(tableConfig, f.deps);
+  const result = await lookupWithPilot(url, () => [], [provider]);
+  assert.deepEqual(await provider.reviewSize(result, { ...selection, purchasedSize: "28" }), { ok: false, reason: "size_unavailable" });
+  assert.deepEqual(await provider.reviewSize(result, { ...selection, sourceId: "other" }), { ok: false, reason: "candidate_unconfirmed" });
+  assert.deepEqual(await provider.reviewSize({ status: "confirmation_required", candidates: [...result.candidates, ...result.candidates] }, selection), { ok: false, reason: "candidate_unconfirmed" });
+  const other = { ...result.candidates[0], sourceId: "other" };
+  assert.deepEqual(await provider.reviewSize({ status: "confirmation_required", candidates: [other] }, { ...selection, sourceId: "other" }), { ok: false, reason: "source_mismatch" });
+  assert.equal(f.review.requests.length, 0);
+  assert.equal(f.discovery.resolved.length, 1);
+});
+
+test("unsupported or unapproved product URLs do not reach table endpoint", async () => {
+  const f = tableFixture();
+  const provider = createApprovedSizeTableProvider(tableConfig, f.deps);
+  const result = await lookupWithPilot(url, () => [], [provider]);
+  const discovered = result.candidates[0];
+  for (const changed of [{ ...discovered, url: "https://unapproved.example.invalid/denim" },
+    { ...discovered, url: url + "?secret=private" }, { ...discovered, origin: "internal" as const }]) {
+    assert.deepEqual(await provider.reviewSize({ status: "confirmation_required", candidates: [changed] }, selection), { ok: false, reason: "source_mismatch" });
+  }
+  const shirt = { ...discovered, category: "short_sleeve_tshirt" as const };
+  assert.deepEqual(await provider.reviewSize({ status: "confirmation_required", candidates: [shirt] }, selection), { ok: false, reason: "unsupported_category" });
+  assert.equal(f.review.requests.length, 0);
+});
+
+test("lookup permission revoked before or during table DNS blocks the table request", async () => {
+  const permissions: Record<keyof ProductSource["permissions"], PermissionStatus> = { ...source.permissions };
+  const f = tableFixture();
+  const provider = createApprovedSizeTableProvider({ ...tableConfig, source: { ...source, permissions } }, f.deps);
+  const result = await lookupWithPilot(url, () => [], [provider]);
+  permissions.display = "denied";
+  assert.deepEqual(await provider.reviewSize(result, selection), { ok: false, reason: "permission_required" });
+  permissions.display = "allowed";
+  const revokeOnDns = createApprovedSizeTableProvider({ ...tableConfig, source: { ...source, permissions } }, {
+    ...f.deps, resolve: async () => { permissions.lookup = "denied"; return ["8.8.8.8"]; },
+  });
+  assert.deepEqual(await revokeOnDns.reviewSize(result, selection), { ok: false, reason: "permission_required" });
+  assert.equal(f.review.requests.length, 0);
+});
+
+test("table version, wrong model and ambiguous headers cannot be promoted by API response", async () => {
+  for (const [raw, reason] of [
+    [{ ...envelope, candidateId: "other" }, "source_mismatch"],
+    [{ ...envelope, tableVersion: "" }, "invalid_table_metadata"],
+    [{ ...envelope, table: envelope.table.replace("허리단면", "허리둘레"), comparisonEligible: true }, "invalid_table"],
+  ] as const) {
+    const f = tableFixture(raw);
+    const provider = createApprovedSizeTableProvider(tableConfig, f.deps);
+    const result = await lookupWithPilot(url, () => [], [provider]);
+    assert.deepEqual(await provider.reviewSize(result, selection), { ok: false, reason });
+  }
+});
+
+test("table transport failures give recoverable source_failed result without measurements", async () => {
+  const f = tableFixture(envelope, { status: 302 });
+  const provider = createApprovedSizeTableProvider(tableConfig, f.deps);
+  const result = await lookupWithPilot(url, () => [], [provider]);
+  assert.deepEqual(await provider.reviewSize(result, selection), { ok: false, reason: "source_failed" });
+  assert.equal(f.review.requests.length, 1);
 });
