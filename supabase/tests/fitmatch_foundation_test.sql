@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = pg_catalog, public, extensions;
-select plan(24);
+select plan(32);
 
 insert into auth.users (id, email) values
  ('10000000-0000-0000-0000-000000000001', 'fixture-a@example.invalid'),
@@ -56,6 +56,35 @@ insert into fitmatch.private_references(owner_id,wardrobe_item_id,binding_id,mea
 select throws_ok($$insert into fitmatch.private_references(owner_id,wardrobe_item_id,binding_id,measurement_fingerprint,retrieved_at) values
  ('10000000-0000-0000-0000-000000000001','30000000-0000-0000-0000-000000000001','70000000-0000-0000-0000-000000000001',repeat('b',64),now())$$, '23505', null, 'owner binding cannot duplicate on retry');
 
+-- Recommendation view must use explicitly selected version and current rights.
+insert into fitmatch.size_publications(size_id,binding_id,measurement_set_id) values
+ ('43000000-0000-0000-0000-000000000001','70000000-0000-0000-0000-000000000001','60000000-0000-0000-0000-000000000001');
+select is((select count(*)::int from fitmatch.recommendation_rows), 0, 'draft and unverified rows are not recommendation candidates');
+update fitmatch.products set publication_state='published' where id='41000000-0000-0000-0000-000000000001';
+update fitmatch.measurement_sets set verification_status='verified' where id='60000000-0000-0000-0000-000000000001';
+update fitmatch.sources set verification_status='verified', store_permission='allowed',reuse_permission='allowed',
+ display_permission='allowed',permission_evidence='test fixture only',checked_at=now() where id='50000000-0000-0000-0000-000000000001';
+select is((select table_version from fitmatch.recommendation_rows), 'v1', 'explicit approved version is visible in backend projection');
+update fitmatch.sources set reuse_permission='denied' where id='50000000-0000-0000-0000-000000000001';
+select is((select count(*)::int from fitmatch.recommendation_rows), 0, 'revocation excludes previously published values');
+update fitmatch.sources set reuse_permission='allowed' where id='50000000-0000-0000-0000-000000000001';
+update fitmatch.products set publication_state='archived' where id='41000000-0000-0000-0000-000000000001';
+select is((select count(*)::int from fitmatch.recommendation_rows), 0, 'archive removes published values');
+update fitmatch.products set publication_state='published' where id='41000000-0000-0000-0000-000000000001';
+insert into fitmatch.product_sizes(id,variant_id,category,size_key,size_label) values
+ ('43000000-0000-0000-0000-000000000002','42000000-0000-0000-0000-000000000001','pants','28','28');
+insert into fitmatch.measurement_sets(id,size_id,category,source_id,candidate_id,product_url,table_version,protocol_version,original_unit,retrieved_at,verification_status) values
+ ('60000000-0000-0000-0000-000000000002','43000000-0000-0000-0000-000000000001','pants','50000000-0000-0000-0000-000000000001','fixture-denim','https://example.invalid/denim','v2','garment-v1','inch',now(),'verified');
+insert into fitmatch.measurement_values(measurement_set_id,category,protocol_version,measurement_key,method,raw_label,raw_unit,raw_value) values
+ ('60000000-0000-0000-0000-000000000002','pants','garment-v1','waist_flat_width','flat_width','Waist','inch',14.5);
+insert into fitmatch.verified_bindings(id,measurement_set_id,evidence) values
+ ('70000000-0000-0000-0000-000000000002','60000000-0000-0000-0000-000000000002','test fixture only');
+select is((select table_version from fitmatch.recommendation_rows), 'v1', 'new verified table is not automatically published');
+select throws_ok($$update fitmatch.size_publications set size_id='43000000-0000-0000-0000-000000000002'$$,
+ '23503', null, 'publication cannot link a different size');
+update fitmatch.size_publications set binding_id='70000000-0000-0000-0000-000000000002',measurement_set_id='60000000-0000-0000-0000-000000000002';
+select is((select table_version from fitmatch.recommendation_rows), 'v2', 'trusted explicit switch selects only new version');
+
 set local role authenticated;
 set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
 select is((select count(*)::int from fitmatch.wardrobe_items), 1, 'A can read only own item');
@@ -70,6 +99,7 @@ select throws_ok($$insert into fitmatch.wardrobe_items(owner_id,input_kind,input
 select throws_ok($$update fitmatch.wardrobe_items set purchased_size_label='31'$$, '42501', null, 'user cannot invalidate verified size by direct edit');
 with deleted as (delete from fitmatch.wardrobe_items where id='30000000-0000-0000-0000-000000000002' returning id)
 select is((select count(*)::int from deleted), 0, 'A cannot delete B item');
+select throws_ok($$select * from fitmatch.recommendation_rows$$, '42501', null, 'authenticated client cannot bypass backend projection');
 select throws_ok($$select * from fitmatch.private_references$$, '42501', null, 'private reference requires trusted revalidation');
 select throws_ok($$update fitmatch.sources set verification_status='verified'$$, '42501', null, 'users cannot promote sources');
 select throws_ok($$insert into fitmatch.seller_memberships values ('20000000-0000-0000-0000-000000000002',
