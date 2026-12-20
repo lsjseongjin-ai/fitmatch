@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { EventEmitter } from "node:events";
+import type { ClientRequest, IncomingMessage } from "node:http";
+import type { RequestOptions } from "node:https";
+import type { ProductSource } from "../catalog/model";
+import { createApprovedJsonProvider, isAllowedProviderAddress, type ApprovedProviderConfig } from "./approved-provider-transport";
+import { lookupWithPilot } from "./lookup-pilot";
+
+const source: ProductSource = {
+  id: "fixture", provider: "Synthetic seller", method: "api", kind: "external_lookup",
+  verificationStatus: "unverified", checkedAt: "2026-12-20T00:00:00Z", permissionEvidence: "test only",
+  permissions: { lookup: "allowed", display: "allowed", store: "unknown", reuse: "denied" },
+};
+const url = "https://shop.example.invalid/denim";
+const config: ApprovedProviderConfig = {
+  source, endpoint: "https://api.example.invalid/lookup", origins: ["https://shop.example.invalid"], supportsNameSearch: true,
+};
+const candidate = { id: "d-1", brand: "Example", name: "Denim", category: "pants", url, sizeLabels: ["27"] };
+
+type FakeResponse = {
+  status?: number; headers?: Record<string, string>; chunks?: Buffer[]; complete?: boolean; stalled?: boolean;
+};
+
+function fixture(response: FakeResponse = {}, addresses = ["8.8.8.8"]) {
+  const requests: { options: RequestOptions; body: string }[] = [];
+  const resolved: string[] = [];
+  const destroyed: boolean[] = [];
+  const deps = {
+    resolve: async (host: string) => { resolved.push(host); return addresses; },
+    send: (options: RequestOptions, callback: (res: IncomingMessage) => void) => {
+      const req = new EventEmitter();
+      const res = Object.assign(new EventEmitter(), {
+        statusCode: response.status ?? 200,
+        headers: response.headers ?? { "content-type": "application/json" },
+        complete: response.complete ?? true,
+        destroy: () => { destroyed.push(true); },
+      });
+      return Object.assign(req, {
+        end(body: string) {
+          requests.push({ options, body });
+          if (response.stalled) return;
+          callback(res as unknown as IncomingMessage);
+          for (const chunk of response.chunks ?? [Buffer.from(JSON.stringify([candidate]))]) {
+            if (destroyed.length) break;
+            res.emit("data", chunk);
+          }
+          if (!destroyed.length) res.emit("end");
+        },
+      }) as unknown as ClientRequest;
+    },
+  };
+  return { deps, requests, resolved, destroyed };
+}
+
+test("IP guard rejects local, special-use, malformed, and IPv6 addresses", () => {
+  for (const ip of ["0.0.0.0", "10.0.0.1", "100.64.0.1", "127.0.0.1", "169.254.169.254",
+    "172.31.0.1", "192.0.0.1", "192.0.2.1", "192.168.1.1", "192.88.99.1", "198.18.0.1",
+    "198.51.100.1", "203.0.113.1", "224.1.2.3", "255.255.255.255", "::1", "::ffff:8.8.8.8", "8.8.8.999"])
+    assert.equal(isAllowedProviderAddress(ip), false, ip);
+  assert.equal(isAllowedProviderAddress("8.8.8.8"), true);
+});
+
+test("unsafe endpoint and product origin configurations are rejected", () => {
+  for (const endpoint of ["http://example.com", "https://127.0.0.1", "https://[::1]", "https://x.local",
+    "https://api.example.invalid/?token=x", "https://api.example.invalid/#x", "https://user:pass@example.com",
+    "https://api.example.invalid:8443", "https://api.example.invalid."])
+    assert.throws(() => createApprovedJsonProvider({ ...config, endpoint }), endpoint);
+  assert.throws(() => createApprovedJsonProvider({ ...config, origins: ["https://shop.example.invalid/path"] }));
+  assert.throws(() => createApprovedJsonProvider({ ...config, origins: [] }));
+});
+
+test("direct calls reject unapproved policy, URL and name search before DNS", async () => {
+  const f = fixture();
+  const blocked = createApprovedJsonProvider({ ...config, source: { ...source, permissions: { ...source.permissions, display: "unknown" } } }, f.deps);
+  await assert.rejects(blocked.search({ kind: "url", url }));
+  const provider = createApprovedJsonProvider({ ...config, supportsNameSearch: false }, f.deps);
+  for (const invalid of ["https://other.example.invalid/denim", url + "?token=secret", "http://shop.example.invalid/denim"])
+    await assert.rejects(provider.search({ kind: "url", url: invalid }));
+  await assert.rejects(provider.search({ kind: "name", text: "Denim" }));
+  assert.deepEqual(f.resolved, []);
+  assert.deepEqual(f.requests, []);
+});
+
+test("mixed public/private or empty DNS responses cannot connect", async () => {
+  for (const addresses of [[], ["8.8.8.8", "127.0.0.1"], ["169.254.169.254"]]) {
+    const f = fixture({}, addresses);
+    await assert.rejects(createApprovedJsonProvider(config, f.deps).search({ kind: "url", url }));
+    assert.equal(f.requests.length, 0);
+  }
+});
+
+test("approved provider pins IP and preserves TLS and Host; lookup still requires confirmation", async () => {
+  const f = fixture();
+  const provider = createApprovedJsonProvider(config, f.deps);
+  const result = await lookupWithPilot(url, () => [], [provider]);
+  assert.equal(result.status, "confirmation_required");
+  assert.equal(result.candidates[0].comparisonEligible, false);
+  assert.deepEqual(f.resolved, ["api.example.invalid"]);
+  const { options, body } = f.requests[0];
+  assert.equal(options.hostname, "8.8.8.8");
+  assert.equal(options.servername, "api.example.invalid");
+  assert.equal(options.rejectUnauthorized, true);
+  assert.equal(options.agent, false);
+  assert.equal(options.path, "/lookup");
+  assert.equal((options.headers as Record<string, string>).host, "api.example.invalid");
+  assert.deepEqual(JSON.parse(body), { kind: "url", url });
+});
+
+test("redirect, HTTP error, wrong media, compression, invalid or oversized body fail closed", async () => {
+  for (const response of [
+    { status: 302, headers: { location: "https://127.0.0.1" } },
+    { status: 500 },
+    { headers: { "content-type": "text/html" } },
+    { headers: { "content-type": "application/json", "content-encoding": "gzip" } },
+    { headers: { "content-type": "application/json", "content-length": "262145" } },
+    { chunks: [Buffer.alloc(262145)] },
+    { chunks: [Buffer.from("{")] },
+    { chunks: [Buffer.from([0xff])] },
+    { complete: false },
+    { headers: { "content-type": "application/json", "content-length": "1" } },
+  ]) {
+    const f = fixture(response);
+    const result = await lookupWithPilot(url, () => [], [createApprovedJsonProvider(config, f.deps)]);
+    assert.equal(result.status, "source_failed");
+    assert.equal(f.requests.length, 1);
+  }
+});
+
+test("stalled DNS reaches absolute deadline without connecting", async () => {
+  const f = fixture();
+  const provider = createApprovedJsonProvider(config, { ...f.deps, resolve: () => new Promise(() => {}) });
+  await assert.rejects(provider.search({ kind: "url", url }), /deadline/);
+  assert.equal(f.requests.length, 0);
+});
+
+test("stalled HTTPS response aborts at the absolute deadline", async () => {
+  const f = fixture({ stalled: true });
+  await assert.rejects(createApprovedJsonProvider(config, f.deps).search({ kind: "url", url }), /deadline/);
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.requests[0].options.signal?.aborted, true);
+});
