@@ -1,0 +1,34 @@
+# v12.1 데이터베이스 평가 파일럿
+
+## 선택 및 범위
+
+기존 코드에는 공용 상품·사이즈·실측·출처 모델과 브라우저 옷장이 있다. PostgreSQL의 관계 제약 및 트랜잭션을 이용하고 Auth를 연계하기 위해 Supabase를 **첫 평가 후보**로 한다. 계정/유료 서비스 개설이나 실제 DB 배포는 수행하지 않았다. 기존 코드·로컬 데이터 보존이 우선이다. 별도 검색 DB/큐/마이크로서비스는 도입하지 않는다.
+
+공식 참고: [Database](https://supabase.com/docs/guides/database/overview), [RLS](https://supabase.com/docs/guides/database/postgres/row-level-security), [pgTAP](https://supabase.com/docs/guides/database/postgres/testing-row-level-security), [보안](https://supabase.com/docs/guides/database/secure-data).
+
+## 첫 마이그레이션
+
+[SQL](../supabase/migrations/20261220000100_fitmatch_foundation.sql) — 14개 테이블. 별도 `fitmatch` 스키마에 두고 Data API 노출 목록을 변경하지 않는다.
+
+| 영역 | 저장 구조 | 권한 |
+|---|---|---|
+| 판매 조직 | seller_organizations, seller_memberships, seller_drafts | 인증 사용자는 가입한 조직 및 자신의 멤버십과 조직 초안만 읽는다. 쓰기·게시·멤버십 변경은 신뢰 서버에서만 구현할 예정 |
+| 공유 상품 | brands, products, product_variants, product_sizes | 서비스 전용. 공개 조회 API는 별도 검증 후 도입 |
+| 데이터 출처 | sources | 조회·저장·재사용·표시를 독립 상태로 보존. 승인 근거와 확인 시각 필요 |
+| 실측 | measurement_definitions, measurement_sets, measurement_values, verified_bindings | 동일 출처·후보·사이즈·버전 중복 방지. 카테고리·규약·측정 방식·단위 관계 제약 및 cm 계산. 서비스 전용 |
+| 개인 옷장 | wardrobe_items, private_references | 사용자 본인만 미확정 의류 읽기·등록·삭제. 직접 소유자 지정과 기존 식별값 수정 차단. 검증 연결은 서버 전용, 동일 소유자·연결 중복과 다른 계정 의류 연결 방지 |
+
+미확인 실측 수치는 값의 부재로 처리한다. 미파싱 원문 보존, 이미지·프로필·피드백·판매 목록과 가격/재고, 허가 변경 감사 기록, 운영 출처 게시 정책은 후속 마이그레이션 대상이다. 검증 연결 테이블의 존재나 상품 공개 상태 자체는 추천 자격이 아니다. v11.3 서버 검증 계약을 실제 저장·비교 요청과 연결해야 한다. 원본 실측 및 버전의 불변성, 권한 철회 후 삭제/보존 정책과 거래 트랜잭션은 운영 전 추가 검증한다. 현재 관리자 쓰기로 형식에 맞는 미검증 데이터를 삽입할 수 있으므로 권한 검증 없이 카탈로그 전체를 반환하지 않는다.
+
+## 검증 및 적용 순서
+
+1. 비운영 로컬 Supabase 환경을 준비한다(프로젝트 설정 초기화와 CLI/Docker 필요; 아직 이 저장소에는 config.toml 없음). 원격 DB로 연결하지 않는다.
+2. 로컬에서 마이그레이션 적용 후 `supabase test db` 실행: [SQL 테스트](../supabase/tests/fitmatch_foundation_test.sql) 24개 단언을 작성했다. 사용자 A/B 및 익명 역할, 조직 격리, 직접 인증 권한 승격 차단, 사이즈/측정 규약/버전/소유 관계 제약을 검사한다.
+3. 모든 테스트 통과 후 신뢰 서버 리포지터리를 구현한다. 인증된 세션으로 소유자를 결정하고, service_role 키는 서버 전용으로 유지한다. 소유자별 트랜잭션과 출처 권한·검증 상태 확인을 적용한다.
+4. 합성 자료를 이용해 동일 상품 및 사이즈가 기존 FIT SEARCH와 SIZE CHECK의 점수·순위를 재현하는지 확인한다.
+5. 실제 사용자 로그인 및 이관은 별도 구현으로 진행한다. 기존 localStorage 원문은 덮어쓰거나 자동 공개하지 않는다. 실제 외부 출처는 권한 확인 후에만 활성화한다.
+
+## 이번 검증 결과
+
+- 관련 기존 TypeScript 소스의 Node 테스트 제한 실행 133개 모두 통과. DB 변경이 기존 엔진을 수정하지 않았다.
+- SQL 마이그레이션과 pgTAP 테스트는 작성 및 정적 점검(14개 테이블, 14개 RLS 활성화, 24개 테스트 단언)만 수행했다. PostgreSQL/Supabase CLI/Docker가 현재 환경에 없어 실제 SQL 실행 또는 보안 정책 검증은 미수행이다. 전체 기존 회귀·타입·린트·브라우저도 미실행이다. 운영 DB나 실제 고객 데이터에 적용하지 않는다.
