@@ -9,20 +9,22 @@ type SearchInput = Readonly<{
 export type SearchInputs = Readonly<Partial<Record<MeasurementKey, SearchInput>>>;
 type SearchMeasurements = Readonly<Partial<Record<MeasurementKey, number>>>;
 
-export type SearchResult<T extends Product = Product> = {
+export type FitCandidate = Pick<Product, "measurements">;
+
+export type SearchResult<T extends FitCandidate = Product> = {
   product: T;
   score: number;
   differences: SearchMeasurements;
 };
 
-export type SearchSnapshot<T extends Product = Product> = {
+export type SearchSnapshot<T extends FitCandidate = Product> = {
   status: "success";
   inputs: SearchInputs;
   measurementsCm: SearchMeasurements;
   results: readonly SearchResult<T>[];
 };
 
-export type SearchAttempt<T extends Product = Product> =
+export type SearchAttempt<T extends FitCandidate = Product> =
   | SearchSnapshot<T>
   | { status: "error"; reason: "invalid_measurement" | "insufficient_measurements" };
 
@@ -74,7 +76,7 @@ const tolerances: Record<MeasurementKey, number> = {
   length: 3,
 };
 
-function calculateSimilarity<T extends Product>(input: SearchMeasurements, product: T): SearchResult<T> {
+function calculateSimilarity<T extends FitCandidate>(input: SearchMeasurements, product: T): SearchResult<T> {
   let totalWeight = 0;
   let totalPenalty = 0;
   const differences: Partial<Record<MeasurementKey, number>> = {};
@@ -97,7 +99,7 @@ function calculateSimilarity<T extends Product>(input: SearchMeasurements, produ
   return { product, score, differences };
 }
 
-export function searchProducts<T extends Product>(
+export function searchProducts<T extends FitCandidate>(
   inputs: SearchInputs,
   products: readonly T[]
 ): SearchAttempt<T> {
@@ -125,3 +127,4 @@ export function searchProducts<T extends Product>(
 export function hasSearchInputChanges(snapshot: SearchSnapshot, inputs: SearchInputs): boolean {
   return productMeasurementKeys.some((key) => snapshot.measurementsCm[key] !== inputs[key]?.valueCm);
 }
+
