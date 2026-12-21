@@ -144,3 +144,5 @@ node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-
 - 서버 FIT SEARCH, SIZE CHECK 및 iframe이 동일한 추천 API를 사용한다. 로컬 체험의 검색·저장 형식과 기존 위젯 URL은 바꾸지 않는다. UI는 서버 응답을 검증하고 잘못된 UUID, 미등록 상품, 승인 철회, 빈 카탈로그, 연결 실패를 구분한다. 요청에는 확인한 의류 실측(cm)과 조회에 필요한 공개 UUID만 포함하며 로그인 쿠키를 보내지 않는다. 상품 URL 검색은 서버에서 승인된 레코드의 정확한 URL 일치만 허용하고 외부 조회는 하지 않는다.
 - Node 262개, 타입·린트·빌드 통과. 임시 PostgreSQL 17.12, 합성 상품, Next 배포 모드, 실제 Headless Chromium의 390×844 화면에서 세 화면의 27사이즈·96점, 6부위 비교 및 전체 순위를 확인했다. 등록 URL 검색, 빈 입력에서 3개 부위 직접 입력 복구, 잘못된 식별자, 기존 로컬 위젯, 승인 철회 및 설정 누락을 검증했다. 브라우저 자동화는 테스트 전용 패키지이며 앱 의존성에 포함하지 않는다.
 - 재현: `npm run build` 후 기존 HTTP 통합 스크립트의 첫 인수에 embedded-postgres 경로를, 두 번째 인수에 playwright-core@1.66.1 및 @sparticuz/chromium@158.0.1을 설치한 임시 디렉터리를 지정한다. [브라우저 검증](../scripts/verify-server-ui.mjs) · [CI](../.github/workflows/database-pilot.yml). 운영 실상품, 실제 모바일 하드웨어 및 외부 쇼핑몰 도메인의 iframe은 검증하지 않았다.
+
+- v13.3 GitHub Actions [실행 결과](https://github.com/lsjseongjin-ai/fitmatch/actions/runs/50745070364): 코드 커밋 `af8554f`에서 두 작업 모두 성공. 실제 Supabase 정식 pgTAP 102개·Auth/API 경계, PostgreSQL 동시성 9개, Node 262개·타입·린트·빌드 및 HTTP/모바일 Chromium 통합 8개 PASS 로그를 재확인했다.
