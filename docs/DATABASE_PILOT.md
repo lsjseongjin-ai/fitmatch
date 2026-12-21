@@ -137,4 +137,4 @@ npm install --prefix /tmp/fitmatch-pg --no-save --no-audit --no-fund embedded-po
 node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-test-hooks.mjs scripts/verify-recommendation-api.mjs /tmp/fitmatch-pg/node_modules/embedded-postgres/dist/index.js
 ```
 
-- 로컬 전체 Node 테스트 257개(신규 9개), 타입·린트·빌드, PGlite 102개 SQL 단언 통과. 네이티브 HTTP 통합 스크립트 5개 시나리오 통과. 정식 Supabase CI 실행 결과 확인 예정.
+- 로컬 전체 Node 테스트 257개(신규 9개), 타입·린트·빌드, PGlite 102개 SQL 단언 통과. 네이티브 HTTP 통합 스크립트 5개 시나리오 통과. 최종 [GitHub Actions 실행](https://github.com/lsjseongjin-ai/fitmatch/actions/runs/50742986869) (검증 코드 커밋 05e268c): 정식 Supabase pgTAP 4파일·102개 통과, Auth·비공개 API 경계 검증 성공, 네이티브 동시성 9개·Node 257개·타입·린트·빌드 및 HTTP 5개 시나리오 재통과. 최초 CI에서는 비슈퍼유저 관리 계정의 새 역할 SET 권한과 pgTAP 스키마 접근이 필요했다. PostgreSQL 17의 트랜잭션 한정 CREATEROLE self-grant로 관리자의 역할 전환을 해결하고, pgTAP schema usage는 롤백되는 테스트 내에서만 부여했다. 제품 역할의 데이터 권한은 확대하지 않았다.
