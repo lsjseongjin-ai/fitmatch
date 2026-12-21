@@ -6,6 +6,11 @@ on:
       - 'supabase/**'
       - 'scripts/verify-db-concurrency.mjs'
       - 'scripts/verify-supabase-auth.mjs'
+      - 'scripts/verify-recommendation-api.mjs'
+      - 'app/api/recommendations/**'
+      - 'lib/database/recommendation-*.ts'
+      - 'package.json'
+      - 'package-lock.json'
       - '.github/workflows/database-pilot.yml'
   workflow_dispatch:
 
@@ -36,7 +41,7 @@ jobs:
 
   postgres-concurrency:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -46,3 +51,10 @@ jobs:
         run: npm install --prefix "${RUNNER_TEMP}/fitmatch-pg" --no-save --no-audit --no-fund embedded-postgres@17.12.0-beta.19
       - name: Verify concurrent transactions
         run: node scripts/verify-db-concurrency.mjs "${RUNNER_TEMP}/fitmatch-pg/node_modules/embedded-postgres/dist/index.js"
+
+      - name: Install app dependencies
+        run: npm ci
+      - name: Verify project
+        run: npm test && npm run typecheck && npm run lint && npm run build
+      - name: Verify production HTTP recommendations with native PostgreSQL
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-test-hooks.mjs scripts/verify-recommendation-api.mjs "${RUNNER_TEMP}/fitmatch-pg/node_modules/embedded-postgres/dist/index.js"

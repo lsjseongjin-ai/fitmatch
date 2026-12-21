@@ -120,3 +120,21 @@ node scripts/verify-db-concurrency.mjs /tmp/fitmatch-pg/node_modules/embedded-po
 - 서비스 역할은 게시 선택/이벤트 직접 쓰기, 봉인 시각 직접 쓰기, 상품·옵션·사이즈 식별자 직접 변경을 할 수 없다. 상품 공개 상태 변경은 허용한다. 수정이 필요하면 새 버전/식별 구조로 검토한다. DB 소유자(관리자)는 신뢰 경계에 있으며, 실제 운영자의 인증·권한과 활동 감사(누가 승인했는지), 권한 철회 후 보존/삭제 정책은 향후 연동에서 확정한다.
 - 이전 평가용 직접 선택은 자동 승인하지 않는다. 봉인된 버전만 공용 추천 뷰에서 선택하며, 기존 서버 어댑터가 다시 유효성과 완전성을 검사한다. 기존 공용 추천 채점식/로컬 데이터는 변경하지 않았다. 표준 URL 검사는 저장/표시 목적이며 네트워크 접근 허가가 아니다.
 - [SQL 검증](../supabase/tests/publish_size_test.sql) 30개 추가(전체 93개); 기존 foundation 테스트는 새로운 게시 경로로 전환하여 32개 그대로 유지했다. PGlite 일회용 검증 93개 통과. 실제 PostgreSQL 17.12에서 기존 동시성 6개에 경쟁 게시, 게시와 수치 수정 충돌, 출처 권한 철회 후 게시 거절 3개를 추가해 총 9개 통과. Node 테스트 248개, 타입·린트·빌드 통과. 실제 [Supabase CI](https://github.com/lsjseongjin-ai/fitmatch/actions/runs/50740976846) (코드 커밋 d5f25b8) 두 작업 성공: 정식 pgTAP 4개 파일 93개 단언 PASS, Auth 및 비공개 API 경계 성공, 네이티브 동시성 9개 재통과. 다음은 서버 읽기 계층과 화면 연결이다.
+
+## v13.2 서버 추천 조회 API 연결 (2026-12-21)
+
+- [여섯 번째 마이그레이션](../supabase/migrations/20261221000200_fitmatch_recommendation_reader.sql)은 로그인 불가 그룹 역할 `fitmatch_recommendation_reader`와 읽기 전용 `fitmatch.read_recommendation_rows(uuid)` 함수를 추가한다(17개 테이블 유지). 함수는 승인·봉인 실측 뷰에서 현재 권한을 읽고 필요한 여섯 부위만 반환한다. 단일 variant 또는 전체를 한 스냅샷에서 읽으며 6001행 상한을 둔다. 원본 DB 테이블·직접 뷰·게시 기능·개인 옷장에 접근 권한을 주지 않는다. 일반 인증 및 익명 계정은 실행 불가이며 비공개 스키마는 Data API에 노출하지 않는다.
+- 서버 [DB 연결 모듈](../lib/database/recommendation-db-server.ts)은 `server-only`, 읽기 전용 트랜잭션 및 `SET LOCAL ROLE`, 파라미터 SQL, 4개 연결 풀 제한, 연결/쿼리 시간 제한을 사용한다. 연결 오류·내부 SQL·키를 HTTP에서 노출하지 않는다. 별도 URL 환경변수 `FITMATCH_RECOMMENDATION_DATABASE_URL`가 없으면 비활성(503). 제품에 pg/서버 전용 표시 패키지를 추가했다. 원격 URL에는 `sslmode=verify-full` 필요, loopback의 일회용 시험만 `sslmode=disable` 허용. 배포용 TLS/인증서·비밀 관리·접속 정책은 운영 전 검증한다.
+- 운영 연결 시 DB 관리자가 해당 읽기 역할만 상속하는 별도 LOGIN 계정을 준비하고 인증정보는 서버 환경에만 설정한다. 관리자/서비스 역할 연결 문자열을 브라우저나 로그에 노출하지 않으며 실제 계정/암호는 아직 생성하지 않았다. 테스트 스크립트는 무작위 임시 계정과 로컬 DB를 만들고 삭제한다.
+- [API](../app/api/recommendations/route.ts) `POST /api/recommendations`: `{"mode":"catalog"}`(variant/사이즈 목록), `{"mode":"search","measurementsCm":{...}}`(variant별 최고 추천 사이즈, 선택적으로 excludedVariantId), `{"mode":"size_check","variantId":"<uuid>","measurementsCm":{...}}`(한 variant의 전체 순위). 치수는 cm 숫자 3개 이상·0 초과 300 이하, 허용 키 및 UUID만 사용한다. 브라우저에서 상품/실측 후보/DB 행은 신뢰하지 않는다. 요청 4096바이트, 조회 최대 6000행; 초과/잘못된 행/불완전 후보는 503, 미등록 또는 비교 불가 variant는 404, 입력 오류는 400, 정상 빈 카탈로그는 빈 배열. 서버에서 원래 추천 수식 재사용, 결과는 공개용 DTO만 반환; no-store 및 자동 데모 대체 금지. 운영 트래픽의 속도 제한·관측·DB 확장성은 후속 과제다.
+- [HTTP 통합 스크립트](../scripts/verify-recommendation-api.mjs)는 임시 네이티브 PostgreSQL에 6개 마이그레이션 및 합성 상품을 실제 적용하고 제한된 별도 LOGIN 계정으로 배포 모드 Next API를 호출한다. 기존 27사이즈·96점과 전체 순위·부위별 차이 일치, 접근/쓰기 제한, 출처 승인 철회 즉시 반영, 권한 제거 후 503, 미설정 503을 통과했다. 내부 표/증거 및 가격 등 미확보 메타데이터는 반환하지 않는다. 실제 Supabase CI에는 정식 SQL 테스트 및 네이티브 HTTP 통합 테스트를 추가했다. 기존 UI는 그대로이며 v13.3에서 별도 체험용 서버 데이터 모드를 연동한다.
+
+재현(제품 코드 커밋의 의존성 설치/빌드 후):
+
+```sh
+npm ci && npm run build
+npm install --prefix /tmp/fitmatch-pg --no-save --no-audit --no-fund embedded-postgres@17.12.0-beta.19
+node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-test-hooks.mjs scripts/verify-recommendation-api.mjs /tmp/fitmatch-pg/node_modules/embedded-postgres/dist/index.js
+```
+
+- 로컬 전체 Node 테스트 257개(신규 9개), 타입·린트·빌드, PGlite 102개 SQL 단언 통과. 네이티브 HTTP 통합 스크립트 5개 시나리오 통과. 정식 Supabase CI 실행 결과 확인 예정.

@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = pg_catalog, public, extensions;
-select plan(30);
+select plan(39);
 insert into fitmatch.brands(id,name) values ('44000000-0000-0000-0000-000000000001','Fixture brand');
 insert into fitmatch.products(id,brand_id,category,model_name) values
  ('44100000-0000-0000-0000-000000000001','44000000-0000-0000-0000-000000000001','pants','Fixture denim');
@@ -58,6 +58,22 @@ select throws_ok($$select fitmatch.publish_size(current_setting('fitmatch_test.s
 update fitmatch.sources set display_permission='allowed' where id='55000000-0000-0000-0000-000000000001';
 select is(fitmatch.publish_size(current_setting('fitmatch_test.size')::uuid,current_setting('fitmatch_test.v1')::uuid,null,'fixture',true),'published','complete verified size published');
 select is((select count(*)::int from fitmatch.recommendation_rows),6,'all six measurements visible');
+select throws_ok($$select * from fitmatch.read_recommendation_rows(null)$$,'42501',null,'service role not granted reader RPC');
+reset role;
+set local role authenticated;
+select throws_ok($$select * from fitmatch.read_recommendation_rows(null)$$,'42501',null,'authenticated cannot call reader');
+reset role;
+set local role fitmatch_recommendation_reader;
+select is((select count(*)::int from fitmatch.read_recommendation_rows(null)),6,'reader sees approved six measurements');
+select is((select count(*)::int from fitmatch.read_recommendation_rows('44200000-0000-0000-0000-000000000001')),6,'reader selects known variant');
+select is((select count(*)::int from fitmatch.read_recommendation_rows('44200000-0000-0000-0000-000000000002')),0,'unknown variant returns no candidate');
+select throws_ok($$select * from fitmatch.wardrobe_items$$,'42501',null,'reader cannot access private wardrobe');
+select throws_ok($$select * from fitmatch.sources$$,'42501',null,'reader cannot access source approval evidence');
+select throws_ok($$select * from fitmatch.recommendation_rows$$,'42501',null,'reader cannot bypass bounded function');
+select throws_ok($$select fitmatch.publish_size(current_setting('fitmatch_test.size')::uuid,null,current_setting('fitmatch_test.v1')::uuid,'forged',true)$$,'42501',null,'reader cannot withdraw size');
+reset role;
+set local role service_role;
+
 select is(fitmatch.publish_size(current_setting('fitmatch_test.size')::uuid,current_setting('fitmatch_test.v1')::uuid,null,'retry',true),'unchanged','retry is idempotent');
 select is((select count(*)::int from fitmatch.size_publication_events),1,'retry adds no audit event');
 select is(fitmatch.publish_size(current_setting('fitmatch_test.size')::uuid,current_setting('fitmatch_test.v2')::uuid,null,'stale request',true),'conflict','stale expected binding cannot replace current');

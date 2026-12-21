@@ -1,6 +1,6 @@
 # FITMATCH 프로젝트 현황
 
-> 개발 브랜치 v13.1 후속 상태: v9 안정 버전은 아래 기준을 유지한다. 별도 브랜치에는 내부 조회 공통화, 승인 외부 API 전송·실측표 검토, 저장 결정·재사용 검증, Supabase 평가용 16개 테이블 및 승인 실측 추천·옷장 이관·판매자 비공개 초안 계약을 추가했다. v12.5에서 전체 Node 테스트 248개, 타입 검사, 린트, 배포 빌드 및 HTTP 경로 검사를 통과했다. 일회용 PGlite에서 마이그레이션 4개와 SQL 단언 63개를 검증했다. v12.6에서는 실제 PostgreSQL 17.12의 독립 연결로 동시성 6개 시나리오를 검증하고 로컬 Supabase 설정 및 CI 검증 절차를 추가했다. 현재 환경 Docker 미설치 문제는 GitHub Actions의 일회용 Supabase 스택으로 보완했으며 정식 pgTAP 63개, 실제 Auth 및 비공개 API 경계 검증도 통과했다. v13.1에서 서비스 전용 사이즈 게시·철회 트랜잭션, 실측 버전 봉인 및 게시 이력, 권한 축소를 추가했다. 실제 운영 배포·승인 외부 출처 및 서버/UI 연결은 미구현이다. [DB 평가 파일럿](DATABASE_PILOT.md) · [후속 개발 상세](EXTERNAL_LOOKUP_PILOT.md)
+> 개발 브랜치 v13.2 후속 상태: v9 안정 버전은 아래 기준을 유지한다. 별도 브랜치에는 내부 조회 공통화, 승인 외부 API 전송·실측표 검토, 저장 결정·재사용 검증, Supabase 평가용 16개 테이블 및 승인 실측 추천·옷장 이관·판매자 비공개 초안 계약을 추가했다. v12.5에서 전체 Node 테스트 248개, 타입 검사, 린트, 배포 빌드 및 HTTP 경로 검사를 통과했다. 일회용 PGlite에서 마이그레이션 4개와 SQL 단언 63개를 검증했다. v12.6에서는 실제 PostgreSQL 17.12의 독립 연결로 동시성 6개 시나리오를 검증하고 로컬 Supabase 설정 및 CI 검증 절차를 추가했다. 현재 환경 Docker 미설치 문제는 GitHub Actions의 일회용 Supabase 스택으로 보완했으며 정식 pgTAP 63개, 실제 Auth 및 비공개 API 경계 검증도 통과했다. v13.1에서 서비스 전용 사이즈 게시·철회 트랜잭션, 실측 버전 봉인 및 게시 이력, 권한 축소를 추가했다. v13.2에서 승인 추천 전용 DB 읽기 역할과 배포용 Next.js 추천 API를 연결하고 일회용 실제 PostgreSQL로 27사이즈·96점 기준 및 권한 실패를 재현했다. 화면 연결·운영 DB 배포·승인 외부 출처는 미구현이다. [DB 평가 파일럿](DATABASE_PILOT.md) · [후속 개발 상세](EXTERNAL_LOOKUP_PILOT.md)
 
 2026-12-20 FITMATCH v9 후속 검증 기준이다. 현재 구매 전 사이즈 확인, 쇼핑몰 위젯, 맞춤 상품 검색은 바지의 **의류 실측 유사도**를 계산한다. 공용 데이터는 코드에 담긴 카탈로그이며, 개인 옷과 기준 치수는 브라우저에 저장한다.
 
@@ -67,3 +67,5 @@ Next.js 16.4.6 App Router, React 19.3.0, TypeScript 5(strict), Tailwind CSS 4.3.
 - v12.6 GitHub Actions [실행 결과](https://github.com/lsjseongjin-ai/fitmatch/actions/runs/50739731557): 일회용 Supabase 시작/종료, 정식 pgTAP 3개 파일·63개 단언, 두 합성 계정 가입/로그인/사용자 조회, 무효 토큰 거절 및 익명/인증 사용자의 비공개 fitmatch Data API 접근 차단 모두 성공. 네이티브 PostgreSQL 동시성 6개도 CI에서 재통과했다. 검증 대상 코드 커밋은 `25fbe3d`이며 운영 DB 및 앱의 로그인·서버 연결은 별도 과제다.
 
 - 2026-12-21 v13.1: DB에 승인된 바지 사이즈를 선택적으로 게시/철회하는 트랜잭션을 추가했다. 수치 6개·출처 권한·승인 상태·현재 선택 버전을 재검사하고 게시 후 변경을 차단한다. 기존 248개 Node 테스트 및 타입·린트·빌드 통과. 실제 PostgreSQL 17.12 동시성 기존 6개+게시 3개 통과; PGlite SQL 기존 63개+신규 30개 통과. GitHub 정식 Supabase pgTAP 93개·Auth·비공개 API 경계 및 동시성 9개 검증 통과([CI 결과](https://github.com/lsjseongjin-ai/fitmatch/actions/runs/50740976846), 코드 커밋 d5f25b8). 화면과 운영 DB는 아직 연결하지 않았다.
+
+- 2026-12-21 v13.2: `/api/recommendations` (POST: catalog/search/size_check)와 PostgreSQL 추천 전용 읽기 역할, 제한된 SQL 조회 함수를 구현했다. 운영 설정 기본 비활성, 미등록·장애·빈 카탈로그 분리, 승인 철회 즉시 반영, no-store 및 입력/조회 크기 제한. 실제 임시 PostgreSQL+배포용 HTTP에서 27사이즈·96점과 모든 부위 차이 및 순위 재현, 제한 계정/권한 철회/미설정 실패 검증. Node 257개, 타입·린트·빌드, PGlite SQL 102개(기존 93+신규 9) 통과. 실제 Supabase CI 결과 확인 예정이며 현재 앱 화면과 연결하지 않았다.
