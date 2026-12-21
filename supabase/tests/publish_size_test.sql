@@ -63,6 +63,9 @@ reset role;
 set local role authenticated;
 select throws_ok($$select * from fitmatch.read_recommendation_rows(null)$$,'42501',null,'authenticated cannot call reader');
 reset role;
+-- Test-only permission to call pgTAP assertions under the restricted role.
+-- This transaction rolls back; the production migration grants no extension access.
+grant usage on schema extensions to fitmatch_recommendation_reader;
 set local role fitmatch_recommendation_reader;
 select is((select count(*)::int from fitmatch.read_recommendation_rows(null)),6,'reader sees approved six measurements');
 select is((select count(*)::int from fitmatch.read_recommendation_rows('44200000-0000-0000-0000-000000000001')),6,'reader selects known variant');
