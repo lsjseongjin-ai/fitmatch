@@ -278,6 +278,32 @@ try {
   await c.query("rollback");
   console.log("PASS public account RPC: owner read/delete isolation, retry tombstone, anonymous denial");
 
+  await beginAs(a,userA);
+  const firstRef=row(await a.query("select * from public.fitmatch_import_wardrobe($1::jsonb,true)",[JSON.stringify(item("Reference A","ref-a"))])).wardrobe_item_id;
+  const secondRef=row(await a.query("select * from public.fitmatch_import_wardrobe($1::jsonb,true)",[JSON.stringify(item("Reference B","ref-b"))])).wardrobe_item_id;
+  await a.query("commit");
+  const cm=JSON.stringify({waist:35,hip:47,length:99});
+  const saveRef=(client,id)=>client.query("select public.fitmatch_save_personal_reference($1,$2::jsonb,true) as saved",[id,cm]);
+  await beginAs(a,userA);
+  assert.equal(row(await saveRef(a,firstRef)).saved,true);
+  await beginAs(b,userA);
+  const secondSave=pending(saveRef(b,secondRef));
+  await blocked(admin,b);
+  await a.query("commit");
+  const secondResult=await secondSave;
+  assert.ifError(secondResult.error);
+  assert.equal(row(secondResult.value).saved,true);
+  await b.query("commit");
+  await beginAs(a,userA);
+  assert.equal(row(await a.query("select * from public.fitmatch_get_personal_reference(null)")).wardrobe_item_id,secondRef);
+  assert.equal(row(await a.query("select * from public.fitmatch_get_personal_reference($1)",[firstRef])).is_active,false);
+  await a.query("commit");
+  await beginAs(c,userB);
+  assert.equal((await c.query("select * from public.fitmatch_get_personal_reference($1)",[firstRef])).rowCount,0);
+  assert.equal(row(await c.query("select public.fitmatch_remove_personal_reference($1) as removed",[secondRef])).removed,false);
+  await c.query("commit");
+  console.log("PASS concurrent personal reference saves preserve a single active reference and owner isolation");
+
 } finally {
   // Close every session even on a failed assertion; no persistent fixture data.
   await Promise.allSettled(clients.map(client => client.end()));

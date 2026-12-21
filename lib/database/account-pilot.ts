@@ -1,5 +1,6 @@
 // Local-only account pilot. No service-role key, refresh token, or production endpoint.
 import type { LegacyWardrobeRow } from "./wardrobe-import";
+import { parsePersonalCm, parsePersonalReference } from "./account-reference";
 
 export type AccountConfig = { origin: string; key: string };
 export type AccountUser = { id: string; email: string };
@@ -98,7 +99,7 @@ export async function handleAccountRequest(req:Request,config:AccountConfig|null
       if(token){try{await call("/auth/v1/logout?scope=local",token,{});}catch{/* local sign-out still succeeds */}}
       return success({},clearCookie);
     }
-    if(!["session","list","import","delete"].includes(action))return fail("invalid_request",400);
+    if(!["session","list","import","delete","reference_get","reference_save","reference_activate","reference_remove"].includes(action))return fail("invalid_request",400);
     const token=getToken(req);if(!token)return fail("signed_out",401,clearCookie);
     const verified=await call("/auth/v1/user",token);
     if(!verified.ok)return verified.status===401||verified.status===403?fail("signed_out",401,clearCookie):fail("unavailable",503);
@@ -106,6 +107,29 @@ export async function handleAccountRequest(req:Request,config:AccountConfig|null
     if(action==="session")return only(payload,["action"])?success({user}):fail("invalid_request",400);
     // An account ID is a concurrency guard only, never a source of authorization.
     if(payload.expectedUserId!==user.id)return fail("account_changed",409);
+    if(action==="reference_get"){
+      if(!only(payload,["action","expectedUserId","id"])||(payload.id!==null&&!id(payload.id)))return fail("invalid_request",400);
+      const result=await call("/rest/v1/rpc/fitmatch_get_personal_reference",token,{p_id:payload.id});
+      if(!result.ok||!Array.isArray(result.data)||result.data.length>1)return fail("unavailable",503);
+      if(!result.data.length)return success({reference:null});
+      const reference=parsePersonalReference(result.data[0]);
+      if(!reference||(payload.id===null?!reference.is_active:reference.wardrobe_item_id!==payload.id))return fail("unavailable",503);
+      return success({reference});
+    }
+    if(action==="reference_save"){
+      if(!only(payload,["action","expectedUserId","id","measurementsCm","confirmed"])||!id(payload.id)||payload.confirmed!==true)return fail("invalid_request",400);
+      const cm=parsePersonalCm(payload.measurementsCm);
+      if(!cm)return fail("invalid_request",400);
+      const result=await call("/rest/v1/rpc/fitmatch_save_personal_reference",token,{p_id:payload.id,p_measurements_cm:cm,p_confirmed:true});
+      if(!result.ok||typeof result.data!=="boolean")return fail("unavailable",503);
+      return result.data?success({saved:true}):fail("not_found",404);
+    }
+    if(action==="reference_activate"||action==="reference_remove"){
+      if(!only(payload,["action","expectedUserId","id"])||!id(payload.id))return fail("invalid_request",400);
+      const result=await call(action==="reference_activate"?"/rest/v1/rpc/fitmatch_activate_personal_reference":"/rest/v1/rpc/fitmatch_remove_personal_reference",token,{p_id:payload.id});
+      if(!result.ok||typeof result.data!=="boolean")return fail("unavailable",503);
+      return result.data?success({changed:true}):fail("not_found",404);
+    }
     if(action==="list"){
       if(!only(payload,["action","expectedUserId","offset"])||typeof payload.offset!=="number"||!Number.isInteger(payload.offset)||payload.offset<0||payload.offset>100000)return fail("invalid_request",400);
       const result=await call("/rest/v1/rpc/fitmatch_list_wardrobe",token,{p_offset:payload.offset});

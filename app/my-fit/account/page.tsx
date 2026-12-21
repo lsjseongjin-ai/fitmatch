@@ -3,6 +3,8 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { previewWardrobeImport, selectWardrobeImport, wardrobeImportKey, type WardrobeImportPreview } from "../../../lib/database/wardrobe-import";
 import type { AccountUser, AccountItem } from "../../../lib/database/account-pilot";
+import { requestAccount as request, type AccountReply as Reply } from "../../../lib/database/account-client";
+import ReferenceEditor from "./reference-editor";
 
 const button="rounded-lg border border-gray-300 px-4 py-3 text-sm font-semibold disabled:opacity-40";
 const primary="rounded-lg bg-black px-4 py-3 text-sm font-semibold text-white disabled:opacity-40";
@@ -16,13 +18,6 @@ const errors:Record<string,string>={
   invalid_request:"요청 또는 옷 정보를 확인해 주세요.",
   account_changed:"다른 계정으로 변경되었습니다. 다시 로그인한 뒤 확인해 주세요.",
 };
-type Reply={ok:boolean;reason?:string;user?:AccountUser;items?:AccountItem[];hasMore?:boolean;rows?:{legacy_key:string;legacy_id:string;result:string}[];deleted?:boolean};
-async function request(payload:object):Promise<Reply>{
-  try{
-    const response=await fetch("/api/account",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
-    return await response.json() as Reply;
-  }catch{return {ok:false,reason:"unavailable"};}
-}
 const resultText:Record<string,string>={inserted:"추가 완료",unchanged:"이미 저장됨",conflict:"기존 값과 충돌 · 원본 유지",deleted:"삭제된 옷 · 복원하지 않음"};
 
 export default function AccountPage(){
@@ -40,10 +35,11 @@ export default function AccountPage(){
   const [confirmed,setConfirmed]=useState(false);
   const [results,setResults]=useState<Record<string,string>>({});
   const [deleting,setDeleting]=useState<string|null>(null);
+  const [editing,setEditing]=useState<string|null>(null);
   const pending=useRef(true);
   const currentUser=useRef<string|null>(null);
   function clearPrivate(){
-    setItems([]);setOffset(0);setMore(false);setPreview(null);setSelected([]);setConfirmed(false);setResults({});setDeleting(null);
+    setItems([]);setOffset(0);setMore(false);setPreview(null);setSelected([]);setConfirmed(false);setResults({});setDeleting(null);setEditing(null);
   }
   function assign(next:AccountUser|null){
     if(currentUser.current!==next?.id){clearPrivate();currentUser.current=next?.id??null;}
@@ -67,7 +63,7 @@ export default function AccountPage(){
       if(!active)return;
       const next=reply.ok&&reply.user?reply.user:null;
       if(currentUser.current!==next?.id){
-        setItems([]);setOffset(0);setMore(false);setPreview(null);setSelected([]);setConfirmed(false);setResults({});setDeleting(null);
+        setItems([]);setOffset(0);setMore(false);setPreview(null);setSelected([]);setConfirmed(false);setResults({});setDeleting(null);setEditing(null);
       }
       currentUser.current=next?.id??null;setUser(next);
       if(next){
@@ -77,7 +73,7 @@ export default function AccountPage(){
         else{
           setMessage(errors[loaded.reason??""]??"목록을 읽지 못했습니다.");
           if(loaded.reason==="signed_out"||loaded.reason==="account_changed"){
-            currentUser.current=null;setUser(null);setItems([]);setPreview(null);setSelected([]);setConfirmed(false);setResults({});setDeleting(null);
+            currentUser.current=null;setUser(null);setItems([]);setPreview(null);setSelected([]);setConfirmed(false);setResults({});setDeleting(null);setEditing(null);
           }
         }
       }else if(reply.reason!=="signed_out"){setAvailable(false);setMessage(errors[reply.reason??""]??"연결에 실패했습니다.");}
@@ -123,7 +119,7 @@ export default function AccountPage(){
   }
   return <main className="mx-auto max-w-3xl space-y-5 px-4 py-8">
     <header className="flex flex-wrap items-center justify-between gap-3"><Link href="/" className="text-xl font-black">FITMATCH</Link><Link href="/my-fit" className="text-sm underline">MY FIT 로컬 옷장</Link></header>
-    <section><h1 className="text-3xl font-bold">계정 옷장</h1><p className="mt-2 text-sm text-gray-600">로그인하면 선택한 옷 정보를 계정에 보관할 수 있습니다. 현재는 개발용 계정 연결이며 옷 이름과 구매 사이즈만 저장합니다.</p></section>
+    <section><h1 className="text-3xl font-bold">계정 옷장</h1><p className="mt-2 text-sm text-gray-600">로그인하면 선택한 옷 정보를 계정에 보관할 수 있습니다. 개발용 계정에서 옷 정보와 직접 확인한 바지 실측을 보관하고 추천 기준으로 사용할 수 있습니다.</p></section>
     {!user?<section className="rounded-xl border border-gray-200 bg-white p-5">
       {!available&&<p className="mb-4 text-sm">계정 연결이 꺼져 있거나 연결되지 않았습니다. 실제 개인정보 대신 테스트 계정을 사용하세요.</p>}
       <form onSubmit={auth} className="space-y-3">
@@ -134,7 +130,7 @@ export default function AccountPage(){
     </section>:<>
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white p-5"><p className="text-sm break-all">로그인: <strong>{user.email}</strong></p><button className={button} disabled={busy} onClick={()=>void run(async()=>{const reply=await request({action:"logout"});if(reply.ok){assign(null);setMessage("로그아웃했습니다.");}else handleError(reply);})}>로그아웃</button></section>
       <section className="space-y-3 rounded-xl border border-gray-200 bg-white p-5">
-        <h2 className="text-xl font-bold">이 브라우저의 옷 가져오기</h2><p className="text-sm text-gray-600">선택한 이름·상품 링크 및 구매 사이즈만 전송합니다. 실측, 프로필, 착용 기록은 이관하지 않으며 원본을 삭제하지 않습니다.</p>
+        <h2 className="text-xl font-bold">이 브라우저의 옷 가져오기</h2><p className="text-sm text-gray-600">선택한 이름·상품 링크 및 구매 사이즈만 전송합니다. 실측은 가져온 옷에서 별도로 확인·저장할 수 있으며 원본은 삭제하지 않습니다.</p>
         <button className={button} disabled={busy} onClick={makePreview}>옮길 옷 미리보기</button>
         {preview?.status==="ready"&&<>
           {preview.skipped.length>0&&<p className="text-sm">안전하게 옮길 수 없는 {preview.skipped.length}개 항목은 제외했습니다.</p>}
@@ -148,7 +144,8 @@ export default function AccountPage(){
       <section className="space-y-3 rounded-xl border border-gray-200 bg-white p-5">
         <div className="flex justify-between gap-2"><h2 className="text-xl font-bold">계정에 저장한 옷</h2><button className="text-sm underline disabled:opacity-40" disabled={busy} onClick={()=>void run(()=>list(user,offset))}>새로고침</button></div>
         {!items.length&&<p className="text-sm text-gray-600">저장된 옷이 없습니다.</p>}
-        <ul className="divide-y">{items.map(row=><li className="space-y-2 py-3" key={row.id}><p className="break-all font-semibold">{row.input_text} · {row.purchased_size_label}</p><p className="text-xs text-gray-600">실측 미연결 · 추천 기준으로 사용하기 전 확인 필요</p>{deleting===row.id?<div className="flex flex-wrap gap-2"><button className={primary} disabled={busy} onClick={()=>void run(async()=>{const reply=await request({action:"delete",expectedUserId:user.id,id:row.id});setDeleting(null);if(!reply.ok)handleError(reply);else{setMessage(reply.deleted?"계정 옷장에서 삭제했습니다.":"이미 삭제되었거나 없는 항목입니다.");await list(user);}})}>삭제 확인</button><button className={button} disabled={busy} onClick={()=>setDeleting(null)}>취소</button></div>:<button className="text-sm underline" disabled={busy} onClick={()=>setDeleting(row.id)}>계정에서 삭제</button>}</li>)}</ul>
+        <ul className="divide-y">{items.map(row=><li className="space-y-2 py-3" key={row.id}><p className="break-all font-semibold">{row.input_text} · {row.purchased_size_label}</p><p className="text-xs text-gray-600">의류 실측 확인 후 추천 기준으로 설정할 수 있습니다.</p><button className={button} disabled={busy} onClick={()=>{setEditing(row.id);setDeleting(null);}}>개인 실측 확인·설정</button>{editing===row.id&&<ReferenceEditor key={user.id+":"+row.id} item={row} userId={user.id} onClose={()=>setEditing(null)} onError={handleError}/>}{deleting===row.id?<div className="flex flex-wrap gap-2"><button className={primary} disabled={busy} onClick={()=>void run(async()=>{const reply=await request({action:"delete",expectedUserId:user.id,id:row.id});setDeleting(null);setEditing(null);if(!reply.ok)handleError(reply);else{setMessage(reply.deleted?"계정 옷장에서 삭제했습니다.":"이미 삭제되었거나 없는 항목입니다.");await list(user);}})}>삭제 확인</button><button className={button} disabled={busy} onClick={()=>setDeleting(null)}>취소</button></div>:<button className="text-sm underline" disabled={busy} onClick={()=>setDeleting(row.id)}>계정에서 삭제</button>}</li>)}</ul>
+        <div className="flex flex-wrap gap-2"><Link href="/fit-search/server" className={button}>맞춤 상품 찾기</Link><Link href="/size-check/server" className={button}>구매 전 사이즈 확인</Link></div>
         <div className="flex gap-2">{offset>0&&<button className={button} disabled={busy} onClick={()=>void run(()=>list(user,offset-100))}>이전</button>}{more&&<button className={button} disabled={busy} onClick={()=>void run(()=>list(user,offset+100))}>다음</button>}</div>
       </section>
     </>}

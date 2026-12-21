@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { loadActiveAccountReference } from "../../lib/database/account-client";
+import { personalReferenceInputs } from "../../lib/database/account-reference";
 import { demoInputs } from "../../lib/embed/demo";
 import { confirmedReferences, wardrobeReferences, type FitChoice } from "../../lib/embed/references";
 import { fitReferencesKey } from "../../lib/fit-intake/references";
@@ -37,16 +39,19 @@ export default function ServerComparison({ variant, standalone = true, example =
   const [result,setResult] = useState<ResultState>({status:"idle"});
   const [selected,setSelected] = useState(0);
   const pending = useRef<AbortController | null>(null);
+  const accountPending = useRef<AbortController | null>(null);
 
-  useEffect(() => () => pending.current?.abort(), []);
+  useEffect(() => () => {pending.current?.abort();accountPending.current?.abort();}, []);
+  function cancelAccount(){accountPending.current?.abort();accountPending.current=null;}
   function invalidate() {
-    pending.current?.abort(); pending.current=null;
+    cancelAccount();pending.current?.abort(); pending.current=null;
     setResult({status:"idle"}); setSelected(0);
   }
   function setReference(next: SearchInputs,label:string) {
     invalidate();setInputs(next);setSource(label);setReferenceNote("");
   }
   function loadWardrobe() {
+    cancelAccount();
     try {
       const store=createMyFitStore(() => window.localStorage,() => undefined);
       store.reload();
@@ -66,13 +71,25 @@ export default function ServerComparison({ variant, standalone = true, example =
     } catch { setReferences([]);setReferenceNote("이 브라우저에서 옷장을 읽을 수 없습니다."); }
   }
   function loadProfile() {
+    cancelAccount();
     try {
       const profile=profileSearchInputs(readFitProfile(window.localStorage));
       if (!profile) {setReferenceNote("확인된 의류 실측 프로필이 없습니다.");return;}
       setReference(profile,"저장된 핏 프로필 · 확인된 의류 실측");
     } catch {setReferenceNote("이 브라우저에서 프로필을 읽을 수 없습니다.");}
   }
+  async function loadAccount(){
+    invalidate();setInputs({});setSource("");setReferences(null);setReferenceNote("계정 추천 기준을 불러오는 중입니다.");
+    const c=new AbortController();accountPending.current=c;
+    const reply=await loadActiveAccountReference(c.signal);
+    if(c.signal.aborted||accountPending.current!==c)return;
+    accountPending.current=null;
+    if(!reply.ok){setReferenceNote(reply.reason==="signed_out"?"로그인 후 계정 옷장에서 기준을 설정해 주세요.":"계정 기준을 불러오지 못했습니다.");return;}
+    if(!reply.reference){setReferenceNote("계정 옷장에서 기준 바지를 설정해 주세요.");return;}
+    setReference(personalReferenceInputs(reply.reference),"계정의 개인 확인 실측 · "+reply.reference.purchased_size_label);
+  }
   async function compare() {
+    cancelAccount();
     pending.current?.abort(); pending.current=null;setSelected(0);
     const normalized=measurementsForServer(inputs);
     if ("status" in normalized) {setResult({status:"error",message:serverErrors[normalized.reason]});return;}
@@ -99,6 +116,7 @@ export default function ServerComparison({ variant, standalone = true, example =
     <div className="sc-choices">
       <button type="button" className="sc-button" onClick={loadWardrobe}>MY FIT 옷장에서 선택</button>
       <button type="button" className="sc-button" onClick={loadProfile}>저장된 핏 불러오기</button>
+      {standalone&&<button type="button" className="sc-button" onClick={()=>void loadAccount()}>계정 기준 옷 불러오기</button>}
       <button type="button" className="sc-button" onClick={() => setReference(demoInputs,exampleLabel)}>예시 기준 옷 불러오기</button>
       <button type="button" className="sc-button" onClick={reset}>직접 입력 / 초기화</button>
     </div>
@@ -107,7 +125,7 @@ export default function ServerComparison({ variant, standalone = true, example =
         {item.label}<span className="sc-muted">{item.kind==="demo"?"예시 실측":"확인된 실측"}</span>
       </button>)}
     </div>}
-    {referenceNote && <div className="sc-message" role="status">{referenceNote}{standalone&&<Link className="sc-block-link" href="/my-fit/import">내 옷 등록하기</Link>}</div>}
+    {referenceNote && <div className="sc-message" role="status">{referenceNote}{standalone&&<><Link className="sc-block-link" href="/my-fit/import">내 옷 등록하기</Link><Link className="sc-block-link" href="/my-fit/account">계정 옷장 관리</Link></>}</div>}
     <form className="sc-manual" onSubmit={event=>{event.preventDefault();void compare();}}>
       <div className="sr-form-header">
         <strong>기준 옷 실측</strong>

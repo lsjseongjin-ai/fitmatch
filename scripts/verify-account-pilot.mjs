@@ -7,6 +7,8 @@ import { createRequire } from "node:module";
 import { resolve, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
+import pg from "pg";
+import { sampleModels } from "../lib/pants/catalog.ts";
 
 const status=JSON.parse(execFileSync("supabase",["status","-o","json"],{encoding:"utf8"}));
 const api=new URL(status.API_URL);
@@ -19,8 +21,37 @@ const port=net.address().port;
 await new Promise(done=>net.close(done));
 const origin="http://127.0.0.1:"+port;
 const root=fileURLToPath(new URL("..",import.meta.url));
+// Seed approved synthetic catalog in the explicitly local disposable database.
+const dbUrl=new URL(status.DB_URL);
+assert.equal(dbUrl.hostname,"127.0.0.1");
+assert.equal(dbUrl.port,"54322");
+assert.equal(dbUrl.pathname,"/postgres");
+const admin=new pg.Client({connectionString:dbUrl.href});
+const model=sampleModels.find(x=>x.name==="Basic Straight Denim");
+const cm=sampleModels.find(x=>x.name==="데일리 팬츠").options[0].measurements;
+const mapping={waist:"waist_flat_width",hip:"hip_flat_width",thigh:"thigh_flat_width",rise:"rise",hem:"hem_flat_width",length:"pants_length"};
+const brand=randomUUID(),product=randomUUID(),variant=randomUUID(),source=randomUUID();
+const password=randomBytes(24).toString("hex");
+try{
+  await admin.connect();
+  await admin.query("insert into fitmatch.brands(id,name) values($1,$2)",[brand,model.brand]);
+  await admin.query("insert into fitmatch.products(id,brand_id,category,model_name,publication_state) values($1,$2,'pants',$3,'published')",[product,brand,model.name]);
+  await admin.query("insert into fitmatch.product_variants(id,product_id,category,variant_key) values($1,$2,'pants','account-fixture')",[variant,product]);
+  await admin.query("insert into fitmatch.sources(id,provider,kind,verification_status,store_permission,reuse_permission,display_permission,permission_evidence,checked_at) values($1,'Fixture','external_lookup','verified','allowed','allowed','allowed','synthetic only',now())",[source]);
+  for(const option of model.options){
+    const size=randomUUID(),set=randomUUID(),binding=randomUUID();
+    await admin.query("insert into fitmatch.product_sizes(id,variant_id,category,size_key,size_label) values($1,$2,'pants',$3,$3)",[size,variant,option.sizeLabel]);
+    await admin.query("insert into fitmatch.measurement_sets(id,size_id,category,source_id,candidate_id,product_url,table_version,protocol_version,original_unit,retrieved_at,verification_status) values($1,$2,'pants',$3,'fixture','https://example.invalid/denim','v1','garment-v1','cm',now(),'verified')",[set,size,source]);
+    for(const [k,value] of Object.entries(option.measurements))
+      await admin.query("insert into fitmatch.measurement_values(measurement_set_id,category,protocol_version,measurement_key,method,raw_label,raw_unit,raw_value) values($1,'pants','garment-v1',$2,$3,$2,'cm',$4)",[set,mapping[k],["rise","length"].includes(k)?"linear_length":"flat_width",value]);
+    await admin.query("insert into fitmatch.verified_bindings(id,measurement_set_id,evidence) values($1,$2,'fixture')",[binding,set]);
+    assert.equal((await admin.query("select fitmatch.publish_size($1,$2,null,'fixture',true) as result",[size,binding])).rows[0].result,"published");
+  }
+  await admin.query("create role fitmatch_account_reader_test login password '"+password+"'; grant fitmatch_recommendation_reader to fitmatch_account_reader_test;");
+}finally{await admin.end();}
+const readerUrl="postgresql://fitmatch_account_reader_test:"+password+"@127.0.0.1:54322/postgres?sslmode=disable";
 const child=spawn(process.execPath,[join(root,"node_modules/next/dist/bin/next"),"start","--hostname","127.0.0.1","--port",String(port)],{
-  cwd:root,env:{...process.env,FITMATCH_ACCOUNT_PILOT_ORIGIN:origin,FITMATCH_ACCOUNT_PILOT_KEY:key},stdio:["ignore","ignore","ignore"]
+  cwd:root,env:{...process.env,FITMATCH_ACCOUNT_PILOT_ORIGIN:origin,FITMATCH_ACCOUNT_PILOT_KEY:key,FITMATCH_RECOMMENDATION_DATABASE_URL:readerUrl},stdio:["ignore","ignore","ignore"]
 });
 let browser;
 const credentials=()=>({email:"fit-account-"+randomUUID()+"@example.invalid",password:randomBytes(24).toString("hex")});
@@ -60,10 +91,22 @@ try {
   assert.deepEqual((await list(b)).data.items,[]);
   const saved=(await list(a)).data.items[0];
   assert.equal(saved.input_text,row.input_text);
+  const referenceSave=(account,itemId=saved.id,confirmed=true,expected=200)=>post({action:"reference_save",expectedUserId:account.id,id:itemId,measurementsCm:cm,confirmed},account.cookie,origin,expected);
+  const referenceGet=(account,itemId=null)=>post({action:"reference_get",expectedUserId:account.id,id:itemId},account.cookie);
+  await referenceSave(a,saved.id,false,400);
+  await referenceSave(b,saved.id,true,404);
+  assert.equal((await referenceSave(a)).data.saved,true);
+  assert.deepEqual((await referenceGet(a)).data.reference.measurements_cm,cm);
+  assert.equal((await referenceGet(b,saved.id)).data.reference,null);
+  assert.equal((await referenceGet(b)).data.reference,null);
+  await post({action:"reference_remove",expectedUserId:b.id,id:saved.id},b.cookie,origin,404);
+
   assert.equal((await post({action:"delete",expectedUserId:b.id,id:saved.id},b.cookie)).data.deleted,false);
   await post({action:"list",expectedUserId:a.id,offset:0},b.cookie,origin,409);
   assert.equal((await post({action:"delete",expectedUserId:a.id,id:saved.id},a.cookie)).data.deleted,true);
   assert.equal((await save(a)).data.rows[0].result,"deleted");
+  assert.equal((await referenceGet(a)).data.reference,null);
+  console.log("PASS actual account personal reference consent, isolation and deletion cascade");
   assert.equal((await list(a)).data.items.length,0);
   const signout=await post({action:"logout"},a.cookie);
   assert.match(signout.cookie,/Max-Age=0/);
@@ -105,14 +148,54 @@ try {
     await page.getByRole("checkbox",{name:/현재 로그인한 계정/}).check();
     await page.getByRole("button",{name:"선택한 옷 저장"}).click();
     await page.getByText("추가 완료",{exact:true}).waitFor();
-    await page.getByText(/실측 미연결/).waitFor();
+    await page.getByRole("button",{name:"개인 실측 확인·설정"}).waitFor();
     await page.reload({waitUntil:"networkidle"});
-    await page.getByText(/실측 미연결/).waitFor();
+    await page.getByRole("button",{name:"개인 실측 확인·설정"}).waitFor();
     assert.equal(await page.evaluate(()=>localStorage.getItem("fitmatch-my-fit:v1")),original);
     assert.equal(await page.evaluate(()=>document.cookie.includes("fitmatch_account_pilot")),false);
+    await page.getByRole("button",{name:"개인 실측 확인·설정"}).click();
+    const editor=page.getByRole("region",{name:"개인 바지 실측 편집"});
+    const labels={waist:"허리 단면",hip:"엉덩이 단면",thigh:"허벅지 단면",rise:"밑위",hem:"밑단 단면",length:"총장"};
+    for(const [k,v] of Object.entries(cm))await editor.getByLabel(labels[k]+" (cm)").fill(String(v));
+    assert.equal(await editor.getByRole("button",{name:"실측 저장 및 기준 설정"}).isDisabled(),true);
+    await editor.getByRole("checkbox").check();
+    await editor.getByRole("button",{name:"실측 저장 및 기준 설정"}).click();
+    await editor.getByText("계정 추천 기준으로 저장했습니다.").waitFor();
+    // Separate browser context, intentionally without previous local data.
+    const device=await browser.newPage({viewport:{width:390,height:844}});
+    device.setDefaultTimeout(20000);
+    await device.goto(origin+"/my-fit/account",{waitUntil:"networkidle"});
+    assert.equal(await device.evaluate(()=>localStorage.getItem("fitmatch-my-fit:v1")),null);
+    await device.getByLabel("이메일").fill(cred.email);
+    await device.getByLabel("비밀번호").fill(cred.password);
+    await device.getByRole("button",{name:"로그인",exact:true}).click();
+    await device.getByText(cred.email,{exact:true}).waitFor();
+    await device.getByRole("link",{name:"맞춤 상품 찾기",exact:true}).click();
+    await device.waitForURL("**/fit-search/server");
+    const payloads=[];
+    device.on("request",req=>{if(req.url().endsWith("/api/recommendations")&&req.method()==="POST")payloads.push(req.postDataJSON());});
+    await device.getByRole("button",{name:"계정 기준 옷 불러오기",exact:true}).click();
+    await device.getByText(/비교 기준: 계정의 개인 확인 실측/).waitFor();
+    await device.getByRole("button",{name:"맞춤 상품 찾기",exact:true}).click();
+    await device.locator(".sc-score:visible").waitFor();
+    assert.equal(await device.locator(".sc-size:visible").textContent(),"27");
+    assert.equal(await device.locator(".sc-score:visible").textContent(),"96점");
+    assert.deepEqual(payloads[0],{mode:"search",measurementsCm:cm});
+    await device.getByRole("link",{name:"이 상품 사이즈별 비교"}).click();
+    await device.waitForURL("**/size-check/server?variant=*");
+    const check=device.getByRole("region",{name:"서버 사이즈 비교"});
+    await check.getByRole("button",{name:"계정 기준 옷 불러오기",exact:true}).click();
+    await check.getByText(/비교 기준: 계정의 개인 확인 실측/).waitFor();
+    await check.getByRole("button",{name:"사이즈 비교",exact:true}).click();
+    await check.locator(".sc-score").waitFor();
+    assert.equal(await check.locator(".sc-size").textContent(),"27");
+    assert.equal(await check.locator(".sc-score").textContent(),"96점");
+    assert.deepEqual(payloads.at(-1),{mode:"size_check",variantId:variant,measurementsCm:cm});
+    await device.close();
+    console.log("PASS separate mobile browser account reference restored and both actual DB recommendation results match 27/96, measurements-only payload");
     await page.getByRole("button",{name:"로그아웃"}).click();
     await page.getByRole("button",{name:"로그인",exact:true}).waitFor();
-    assert.equal(await page.getByText(/실측 미연결/).count(),0);
+    assert.equal(await page.getByRole("button",{name:"개인 실측 확인·설정"}).count(),0);
     console.log("PASS mobile Chromium: local wardrobe → test account signup/login → selected consent import → refresh → logout, original local bytes preserved");
   }
 }finally{

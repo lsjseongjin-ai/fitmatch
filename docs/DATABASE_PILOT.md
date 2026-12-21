@@ -162,3 +162,10 @@ node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-
 - 이관은 사용자 미리보기에서 선택/동의한 메타데이터로 한정하고 원래 로컬 데이터는 유지한다. 실측/신뢰 연결은 자동으로 서버 옷장에 복사되지 않으며 추천에 아직 연결하지 않는다. API·모바일 검증 스크립트: `scripts/verify-account-pilot.mjs` (실제 일회용 Supabase CLI 상태에서만 실행, 배포 빌드 필요).
 
 - v14.1 GitHub Actions [최종 검증](https://github.com/lsjseongjin-ai/fitmatch/actions/runs/50751052555): 코드 `4964d76`에서 실제 Supabase pgTAP 112개·Auth/API 경계, Node 267개·타입·린트·빌드, PostgreSQL 기존 동시성 9개+계정 RPC 격리 1개, 기존 HTTP/Chromium 10개 PASS 및 실제 Supabase+Next 계정 HTTP/Chromium 2개 PASS. 계정 브라우저는 로컬 옷 등록→가입/로그인→선택/동의 이관→새로고침→로그아웃을 수행하고 로컬 원본 바이트 보존을 확인했다. 첫 CI에서 Chromium 기본 `--disable-web-security` 옵션 때문에 Origin 헤더가 누락되어 요청이 안전하게 차단됐다. 앱의 Origin 검사를 완화하지 않고 해당 브라우저 옵션을 제거했으며 기존 추천 브라우저 검사에도 적용했다.
+
+## v14.2 계정 개인 기준 실측 파일럿
+
+- 개인 옷장 소유자 및 옷 ID에만 연결되는 비공개 바지 실측. cm 단면/길이 3~6개(양수, 300 이하), 명시적 확인을 요구한다. 계정마다 한 벌만 활성화하며 소유자 JWT로 제한된 RPC를 호출한다. 옷 삭제 시 실측도 삭제한다.
+- 다른 기기 로그인 후 독립 검색·사이즈 확인에서 기준을 불러온다. 추천 요청은 의류 실측 및 필요한 공개 상품 ID만 포함한다. 로컬 확인 실측 또는 확인된 개인 프로필을 선택해 다시 확인할 수 있으며 자동 이관하지 않는다. 공식 카탈로그 실측과 개인 실측은 분리하고 위젯 계정 공유는 하지 않는다.
+- 실제 운영 인증, 개인별 착용 기록/프로필 전체 동기화, 검증된 공식 실측의 자동 연결은 후속 과제다.
+- 로컬 검증: Node 271개, 타입·린트·배포 빌드 통과. 네이티브 PostgreSQL 11개(신규 동시 기준 설정 포함), 기존 실제 DB HTTP/Chromium 회귀 10개 통과. 신규 pgTAP 15개와 실제 Supabase 계정↔다른 브라우저의 추천 검사는 CI에서 실행하도록 추가했다(결과 확인 전).
