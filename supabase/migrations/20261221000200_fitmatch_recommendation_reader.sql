@@ -1,6 +1,9 @@
 -- v13.2: narrow server-only read capability, no browser access or login secret.
 begin;
 create role fitmatch_recommendation_reader nologin inherit;
+-- Supabase's postgres administration role is not necessarily a superuser.
+-- It needs explicit membership to manage/provision this restricted role.
+grant fitmatch_recommendation_reader to postgres with admin true, inherit false, set true;
 grant usage on schema fitmatch to fitmatch_recommendation_reader;
 
 -- One snapshot per request. Fetch one extra row so an oversized result is
