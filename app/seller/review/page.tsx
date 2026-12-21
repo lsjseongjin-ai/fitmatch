@@ -50,7 +50,7 @@ export default function ReviewPage(){
     return()=>{active=false;abort?.abort();pending.current=false;document.removeEventListener("visibilitychange",visible);};
   },[]);
   return <main className="mx-auto w-full min-w-0 max-w-4xl space-y-5 px-4 py-8" lang="ko">
-    <header className="flex flex-wrap justify-between gap-2"><Link href="/" className="text-xl font-black">FITMATCH</Link><Link href="/seller/center" className="text-sm underline">판매자 센터</Link></header>
+    <header className="flex flex-wrap justify-between gap-2"><Link href="/" className="text-xl font-black">FITMATCH</Link><Link href="/seller/operations" className="text-sm underline">공개 상품 운영</Link><Link href="/seller/center" className="text-sm underline">판매자 센터</Link></header>
     <section><h1 className="text-3xl font-bold">상품 실측 검토</h1><p className="mt-2 text-sm text-gray-600">검토자가 실제 상품 식별, 사이즈표 및 데이터 사용 권한을 확인한 뒤 승인합니다. 승인된 실측만 공개 추천에 반영됩니다.</p></section>
     {!user&&<Link className={primary} href="/my-fit/account">계정 로그인</Link>}
     {user&&allowed&&<section className="space-y-3 rounded-xl border p-5">

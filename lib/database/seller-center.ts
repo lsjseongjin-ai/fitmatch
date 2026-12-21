@@ -5,14 +5,17 @@ import { productMeasurementKeys } from "../product-storage";
 export const sellerCsvMaxBytes = 128 * 1024;
 // The shared account API has a 512 KiB request bound. A 128 KiB CSV
 // leaves room for JSON escaping and metadata; the existing SQL limit remains.
-export const sellerActions = ["seller_organizations", "seller_list", "seller_get", "seller_submit", "seller_review_request", "review_queue", "review_detail", "review_decide"] as const;
+export const sellerActions = ["seller_organizations", "seller_list", "seller_get", "seller_submit", "seller_review_request", "review_queue", "review_detail", "review_decide", "managed_list", "managed_update"] as const;
 export type SellerOrganization = {organization_id: string; name: string; role: "owner" | "editor" | "viewer"; feed_key: string | null};
 export type ReviewState = "draft"|"pending"|"cancelled"|"rejected"|"published";
 export type SellerDraftSummary = {draft_id: string; created_at: string; product_count: number; review_state: ReviewState; review_reason: string|null};
 export type ReviewQueueItem = {draft_id:string;created_at:string;product_count:number;organization_id:string;organization_name:string};
 export type SellerDraftDetail = {draft_id: string; created_at: string; feed_key: string; products: readonly DraftProduct[]};
 export type SellerReceipt = {draft_id: string; result: "inserted" | "unchanged"};
-export type SellerReply = {ok: boolean; reason?: string; organizations?: SellerOrganization[]; drafts?: SellerDraftSummary[]; draft?: SellerDraftDetail; receipt?: SellerReceipt; hasMore?: boolean; queue?: ReviewQueueItem[]; reviewResult?: string};
+export type StockStatus = "unknown"|"in_stock"|"sold_out";
+export type ManagedSize = {size_id:string;size_label:string;price_krw:number;stock_status:StockStatus};
+export type ManagedProduct = {product_id:string;draft_id:string;organization_name:string;brand:string;name:string;seller_paused:boolean;reviewer_hold:boolean;revision:number;sizes:ManagedSize[];publication_state:string};
+export type SellerReply = {ok: boolean; reason?: string; organizations?: SellerOrganization[]; drafts?: SellerDraftSummary[]; draft?: SellerDraftDetail; receipt?: SellerReceipt; hasMore?: boolean; queue?: ReviewQueueItem[]; reviewResult?: string; managed?: ManagedProduct[]};
 
 const record = (x:unknown): x is Record<string,unknown> => !!x && typeof x === "object" && !Array.isArray(x);
 const only = (x:Record<string,unknown>, keys:string[]) => Object.keys(x).length===keys.length && keys.every(k=>Object.hasOwn(x,k));
@@ -24,6 +27,19 @@ const quoted = (x:string|number) => '"' + String(x).replaceAll('"','""') + '"';
 export const sellerCsvHeader = [...feedHeaders,"product_url"].join(",");
 export function sellerCsvRow(values:readonly (string|number)[]) {return values.map(quoted).join(",");}
 
+const stock=(v:unknown):v is StockStatus=>v==="unknown"||v==="in_stock"||v==="sold_out";
+const price=(v:unknown):v is number=>typeof v==="number"&&Number.isSafeInteger(v)&&v>=0;
+const revision=(v:unknown):v is number=>typeof v==="number"&&Number.isInteger(v)&&v>=0&&v<=2147483647;
+function managed(x:unknown):ManagedProduct|null{
+  if(!record(x)||!id(x.product_id)||!id(x.draft_id)||!string(x.organization_name,200)||!string(x.brand,120)||!string(x.name,200)||
+    typeof x.seller_paused!=="boolean"||typeof x.reviewer_hold!=="boolean"||!revision(x.revision)||!string(x.publication_state,50)||!Array.isArray(x.sizes)||x.sizes.length>100)return null;
+  const sizes:ManagedSize[]=[];
+  for(const s of x.sizes){
+    if(!record(s)||!id(s.size_id)||!string(s.size_label,50)||!price(s.price_krw)||!stock(s.stock_status))return null;
+    sizes.push({size_id:s.size_id,size_label:s.size_label,price_krw:s.price_krw,stock_status:s.stock_status});
+  }
+  return {product_id:x.product_id,draft_id:x.draft_id,organization_name:x.organization_name,brand:x.brand,name:x.name,seller_paused:x.seller_paused,reviewer_hold:x.reviewer_hold,revision:x.revision,sizes,publication_state:x.publication_state};
+}
 function organization(x:unknown): SellerOrganization | null {
   if(!record(x)||!id(x.organization_id)||!string(x.name,200)||
      (x.role!=="owner"&&x.role!=="editor"&&x.role!=="viewer")||
@@ -78,6 +94,27 @@ function rpcFailure(result:{status:number;data:unknown}):Result {
 // and expected user. Supabase RPCs independently enforce membership/RLS.
 export async function handleSellerAction(payload:Record<string,unknown>,rpc:Rpc):Promise<Result>{
   const base=["action","expectedUserId"];
+  if(payload.action==="managed_list"){
+    if(!only(payload,[...base,"organizationId","reviewer","offset"])||typeof payload.reviewer!=="boolean"||!offset(payload.offset)||
+      (payload.reviewer?payload.organizationId!==null:!id(payload.organizationId)))return fail("invalid_request",400);
+    const r=await rpc("fitmatch_list_managed_products",{p_organization_id:payload.organizationId,p_reviewer:payload.reviewer,p_offset:payload.offset});
+    if(!r.ok)return rpcFailure(r);
+    if(!Array.isArray(r.data)||r.data.length>21)return fail("unavailable",503);
+    const rows=r.data.map(managed);
+    if(!rows.every((x):x is ManagedProduct=>x!==null))return fail("unavailable",503);
+    return success({managed:rows.slice(0,20),hasMore:rows.length===21});
+  }
+  if(payload.action==="managed_update"){
+    if(!only(payload,[...base,"productId","draftId","revision","operation","sizeId","price","stock","reason","confirmed"])||
+      !id(payload.productId)||!id(payload.draftId)||!revision(payload.revision)||!string(payload.operation,10)||
+      !["pause","resume","hold","release","offer"].includes(payload.operation)||!string(payload.reason,500)||!payload.reason.trim()||payload.confirmed!==true||
+      (payload.operation==="offer"?(!id(payload.sizeId)||!price(payload.price)||!stock(payload.stock)):(payload.sizeId!==null||payload.price!==null||payload.stock!==null)))return fail("invalid_request",400);
+    const r=await rpc("fitmatch_update_managed_product",{p_product_id:payload.productId,p_draft_id:payload.draftId,p_revision:payload.revision,p_action:payload.operation,
+      p_size_id:payload.sizeId,p_price:payload.price,p_stock:payload.stock,p_reason:payload.reason,p_confirmed:true});
+    if(!r.ok)return rpcFailure(r);
+    if(r.data==="conflict")return fail("review_conflict",409);
+    return r.data==="updated"?success({reviewResult:"updated"}):fail("unavailable",503);
+  }
   if(payload.action==="seller_organizations"){
     if(!only(payload,[...base,"offset"])||!offset(payload.offset))return fail("invalid_request",400);
     const result=await rpc("fitmatch_list_seller_organizations",{p_offset:payload.offset});

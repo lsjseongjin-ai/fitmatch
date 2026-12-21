@@ -13,7 +13,7 @@ export type ServerVariant = {
 export type ServerCandidate = {
   productId: string; variantId: string; sizeId: string; name: string; brand: string;
   color: string | null; season: string | null; productUrl: string; sizeLabel: string;
-  measurements: Record<MeasurementKey, number>;
+  measurements: Record<MeasurementKey, number>; priceKrw?:number; stockStatus?:"unknown"|"in_stock";
 };
 export type ServerMatch = { product: ServerCandidate; score: number; differences: Cm };
 export const serverErrors = {
@@ -70,6 +70,7 @@ function validMatch(value: unknown, inputs: Cm, variant?: string): value is Serv
       !text(value.product.sizeLabel) || !text(value.product.productUrl) || publicProductUrl(value.product.productUrl) !== value.product.productUrl ||
       (variant && value.product.variantId !== variant) || !record(value.product.measurements) || !record(value.differences) ||
       !number(value.score) || !Number.isInteger(value.score) || value.score < 0 || value.score > 100) return false;
+  if(value.product.priceKrw!==undefined ? (!Number.isSafeInteger(value.product.priceKrw)||Number(value.product.priceKrw)<0||!["unknown","in_stock"].includes(String(value.product.stockStatus))) : value.product.stockStatus!==undefined)return false;
   const measurements = value.product.measurements, differences = value.differences;
   if (!productMeasurementKeys.every(key => bounded(measurements[key]))) return false;
   if (!Object.keys(differences).every(key => productMeasurementKeys.includes(key as MeasurementKey))) return false;

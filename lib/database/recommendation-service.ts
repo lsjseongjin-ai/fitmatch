@@ -70,7 +70,7 @@ function validRow(row: unknown): row is RecommendationRow {
 // Public response omits internal verification/source records and credential data.
 function publicCandidate(candidate: PublishedPantsCandidate) {
   const { productId, variantId, sizeId, name, brand, sizeLabel, color, season, productUrl, measurements } = candidate;
-  return { productId, variantId, sizeId, name, brand, sizeLabel, color, season, productUrl, measurements };
+  return { productId, variantId, sizeId, name, brand, sizeLabel, color, season, productUrl, measurements, ...(candidate.priceKrw!==undefined?{priceKrw:candidate.priceKrw,stockStatus:candidate.stockStatus}:{}) };
 }
 
 export async function runRecommendation(value: unknown, read: RecommendationReader) {

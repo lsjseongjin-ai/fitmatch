@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = pg_catalog, public, extensions;
-select plan(30);
+select plan(49);
 insert into auth.users(id,email) values
  ('14000000-0000-0000-0000-000000000001','review-seller@example.invalid'),
  ('14000000-0000-0000-0000-000000000002','review-admin@example.invalid'),
@@ -35,6 +35,40 @@ select is(public.fitmatch_decide_seller_review(current_setting('fitmatch_test.re
 reset role;
 select is((select count(*)::int from fitmatch.recommendation_rows where model_name='Review Denim'),12,'two sizes six measurements each');
 select set_config('fitmatch_test.review_variant',(select variant_id::text from fitmatch.seller_catalog_links),true);
+select set_config('fitmatch_test.managed_product',(select product_id::text from fitmatch.seller_catalog_links),true);
+select set_config('fitmatch_test.managed_size',(select sz.id::text from fitmatch.product_sizes sz where sz.size_label='27'),true);
+set local role authenticated;
+set local request.jwt.claim.sub='14000000-0000-0000-0000-000000000003';
+select is((select count(*)::int from public.fitmatch_list_managed_products('24000000-0000-0000-0000-000000000001',false,0)),1,'viewer can see approved catalog');
+select throws_ok($$select public.fitmatch_update_managed_product(current_setting('fitmatch_test.managed_product')::uuid,current_setting('fitmatch_test.review_draft')::uuid,0,'pause',null,null,null,'test',true)$$,'42501',null,'viewer cannot pause');
+set local request.jwt.claim.sub='14000000-0000-0000-0000-000000000001';
+select is((select sizes->0->>'stock_status' from public.fitmatch_list_managed_products('24000000-0000-0000-0000-000000000001',false,0)),'unknown','approved offer starts unknown');
+select is(public.fitmatch_update_managed_product(current_setting('fitmatch_test.managed_product')::uuid,current_setting('fitmatch_test.review_draft')::uuid,0,'offer',current_setting('fitmatch_test.managed_size')::uuid,49000,'sold_out','seller stock edit',true),'updated','seller updates offer independently');
+select is(public.fitmatch_update_managed_product(current_setting('fitmatch_test.managed_product')::uuid,current_setting('fitmatch_test.review_draft')::uuid,0,'pause',null,null,null,'stale',true),'conflict','stale version cannot overwrite');
+select throws_ok($$select public.fitmatch_update_managed_product(current_setting('fitmatch_test.managed_product')::uuid,current_setting('fitmatch_test.review_draft')::uuid,1,'hold',null,null,null,'self-review',true)$$,'42501',null,'cannot self block as reviewer');
+reset role;
+select is((select count(*)::int from fitmatch.recommendation_rows where model_name='Review Denim'),6,'sold-out 27 excluded while 29 remains');
+set local role authenticated;
+set local request.jwt.claim.sub='14000000-0000-0000-0000-000000000001';
+select is(public.fitmatch_update_managed_product(current_setting('fitmatch_test.managed_product')::uuid,current_setting('fitmatch_test.review_draft')::uuid,1,'pause',null,null,null,'seasonal pause',true),'updated','seller pauses product');
+reset role;
+select is((select count(*)::int from fitmatch.recommendation_rows where model_name='Review Denim'),0,'paused product not recommended');
+set local role authenticated;
+set local request.jwt.claim.sub='14000000-0000-0000-0000-000000000002';
+select is(public.fitmatch_update_managed_product(current_setting('fitmatch_test.managed_product')::uuid,current_setting('fitmatch_test.review_draft')::uuid,2,'hold',null,null,null,'verification hold',true),'updated','reviewer sets independent hold');
+set local request.jwt.claim.sub='14000000-0000-0000-0000-000000000001';
+select throws_ok($$select public.fitmatch_update_managed_product(current_setting('fitmatch_test.managed_product')::uuid,current_setting('fitmatch_test.review_draft')::uuid,3,'release',null,null,null,'seller release',true)$$,'42501',null,'seller cannot release hold');
+select is(public.fitmatch_update_managed_product(current_setting('fitmatch_test.managed_product')::uuid,current_setting('fitmatch_test.review_draft')::uuid,3,'resume',null,null,null,'seller resume',true),'updated','seller resumes own flag only');
+reset role;
+select is((select count(*)::int from fitmatch.recommendation_rows where model_name='Review Denim'),0,'review hold remains effective');
+set local role authenticated;
+set local request.jwt.claim.sub='14000000-0000-0000-0000-000000000002';
+select is(public.fitmatch_update_managed_product(current_setting('fitmatch_test.managed_product')::uuid,current_setting('fitmatch_test.review_draft')::uuid,4,'release',null,null,null,'verified again',true),'updated','reviewer releases hold');
+set local request.jwt.claim.sub='14000000-0000-0000-0000-000000000001';
+select is(public.fitmatch_update_managed_product(current_setting('fitmatch_test.managed_product')::uuid,current_setting('fitmatch_test.review_draft')::uuid,5,'offer',current_setting('fitmatch_test.managed_size')::uuid,49000,'in_stock','restocked',true),'updated','seller restocks size');
+reset role;
+select is((select distinct price_krw from fitmatch.recommendation_rows where model_name='Review Denim' and size_label='27'),49000::bigint,'public size price updated');
+select is((select count(*)::int from fitmatch.seller_commerce_events),6,'all successful changes audited');
 -- Create two later drafts before either is approved.
 update fitmatch.seller_drafts set created_at=now()-interval '1 day' where id=current_setting('fitmatch_test.review_draft')::uuid;
 set local role authenticated;
@@ -55,6 +89,8 @@ select is((select normalized_cm from fitmatch.recommendation_rows where model_na
 select is((select variant_id::text from fitmatch.seller_catalog_links),current_setting('fitmatch_test.review_variant'),'stable variant ID retained');
 select is((select count(*)::int from fitmatch.measurement_sets where first_published_at is not null),3,'old approved versions preserved');
 select is((select count(*)::int from fitmatch.seller_review_events where action='publish'),2,'approval audit trail');
+select is((select distinct price_krw from fitmatch.recommendation_rows where model_name='Review Denim'),49000::bigint,'measurement revision preserves commercial price');
+select is((select count(*)::int from fitmatch.seller_size_offers),1,'withdrawn size offer removed');
 -- Malformed later row must roll back the entire approval, including an earlier valid product.
 set local role authenticated;
 set local request.jwt.claim.sub='14000000-0000-0000-0000-000000000001';

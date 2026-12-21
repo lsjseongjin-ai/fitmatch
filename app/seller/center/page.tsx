@@ -105,7 +105,7 @@ export default function SellerCenter(){
   }
 
   return <main lang="ko" className="mx-auto w-full min-w-0 max-w-4xl space-y-5 px-4 py-8">
-    <header className="flex flex-wrap items-center justify-between gap-3"><Link href="/" className="text-xl font-black">FITMATCH</Link><div className="flex gap-3"><Link href="/seller/review" className="text-sm underline">검토자 페이지</Link><Link href="/seller/catalog" className="text-sm underline">기존 CSV 체험</Link></div></header>
+    <header className="flex flex-wrap items-center justify-between gap-3"><Link href="/" className="text-xl font-black">FITMATCH</Link><div className="flex gap-3"><Link href="/seller/manage" className="text-sm underline">공개 상품 관리</Link><Link href="/seller/review" className="text-sm underline">검토자 페이지</Link><Link href="/seller/catalog" className="text-sm underline">기존 CSV 체험</Link></div></header>
     <section><h1 className="text-3xl font-bold">판매자 센터</h1><p className="mt-2 text-sm text-gray-600">상품과 사이즈별 실측을 등록합니다. 검토 전 초안은 내 판매 조직에만 공개되며 소비자 추천에는 반영되지 않습니다.</p></section>
     {!user?<section className="rounded-xl border p-5"><Link className={primary} href="/my-fit/account">계정 로그인</Link><p className="mt-3 text-sm text-gray-600">현재는 승인된 테스트 판매 조직만 이용할 수 있습니다.</p></section>:<>
       <section className="space-y-3 rounded-xl border p-5">

@@ -13,14 +13,14 @@ export type RecommendationRow = Readonly<{
   original_unit: string; protocol_version: string; measurement_key: string; method: string;
   raw_unit: string; raw_value: string | number; normalized_cm: string | number;
   publication_state: string; measurement_status: string; source_status: string;
-  store_permission: string; reuse_permission: string; display_permission: string; permission_confirmed: boolean;
+  store_permission: string; reuse_permission: string; display_permission: string; permission_confirmed: boolean; price_krw?: string | number | null; stock_status?: string | null;
 }>;
 
 export type PublishedPantsCandidate = Readonly<{
   productId: string; variantId: string; sizeId: string;
   name: string; brand: string; sizeLabel: string; color: string | null; season: string | null;
   measurementSetId: string; tableVersion: string; productUrl: string;
-  measurements: Record<MeasurementKey, number>;
+  measurements: Record<MeasurementKey, number>; priceKrw?: number; stockStatus?: "unknown"|"in_stock";
 }>;
 
 const mapping = new Map<string, [MeasurementKey, string]>([
@@ -55,11 +55,16 @@ function readSize(rows: readonly RecommendationRow[]): PublishedPantsCandidate |
   if (!first || !allowed(first)) return null;
   const url = parsePilotQuery(first.product_url);
   if (url?.kind !== "url" || url.url !== first.product_url || new URL(url.url).search) return null;
+  const rawPrice=first.price_krw;
+  const stock=first.stock_status;
+  if(rawPrice!=null && ((typeof rawPrice!=="number"&&typeof rawPrice!=="string")||typeof rawPrice==="string"&&!/^\d+$/.test(rawPrice)||!Number.isSafeInteger(Number(rawPrice))||Number(rawPrice)<0))return null;
+  if(stock!=null&&stock!=="unknown"&&stock!=="in_stock")return null;
+  if((rawPrice==null)!==(stock==null))return null;
   const measurements: Partial<Record<MeasurementKey, number>> = {};
   const seen = new Set<string>();
   for (const row of rows) {
     if (!allowed(row) || fields.some((field) => row[field] !== first[field]) ||
-        row.color !== first.color || row.season !== first.season ||
+        row.price_krw !== rawPrice || row.stock_status !== stock || row.color !== first.color || row.season !== first.season ||
         row.raw_unit !== first.original_unit || seen.has(row.measurement_key)) return null;
     seen.add(row.measurement_key);
     const key = mapping.get(row.measurement_key);
@@ -80,6 +85,7 @@ function readSize(rows: readonly RecommendationRow[]): PublishedPantsCandidate |
     color: first.color, season: first.season, measurementSetId: first.measurement_set_id,
     tableVersion: first.table_version, productUrl: first.product_url,
     measurements: measurements as Record<MeasurementKey, number>,
+    ...(rawPrice!=null&&stock!=null?{priceKrw:Number(rawPrice),stockStatus:stock}:{}),
   };
 }
 

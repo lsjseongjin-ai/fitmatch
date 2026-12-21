@@ -177,6 +177,7 @@ export default function ServerComparison({ variant, standalone = true, example =
         {variant&&<><h3 className="sc-rank-heading">사이즈별 유사도</h3><ul className="sc-ranking">{matches.map((match,index)=><li key={match.product.sizeId} className="sc-rank"><span>{match.product.sizeLabel}{index===0?" · 추천":""}</span><span>{match.score}점</span></li>)}</ul></>}
         <div className="sc-result-links">
           {!variant&&<Link className="sc-link" href={"/size-check/server?variant="+encodeURIComponent(best.product.variantId)}>이 상품 사이즈별 비교</Link>}
+          {best.product.priceKrw!==undefined&&<p className="text-sm">판매자 등록 가격 {best.product.priceKrw.toLocaleString("ko-KR")}원 · {best.product.stockStatus==="in_stock"?"판매자 재고 있음 표시":"재고 확인 필요"}</p>}
           <a className="sc-link" href={best.product.productUrl} target="_blank" rel="noopener noreferrer">상품 정보 ↗</a>
           <button className="sc-link" type="button" onClick={reset}>다시 비교</button>
         </div>

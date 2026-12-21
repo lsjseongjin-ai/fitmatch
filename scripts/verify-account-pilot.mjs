@@ -279,6 +279,45 @@ try {
       const response=await fetch(origin+"/api/recommendations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:"size_check",variantId:published.rows[0].variant_id,measurementsCm:cm})});
       assert.equal(response.status,200);assert.ok((await response.text()).includes("Manual test denim"));
     }finally{await publication.end();}
+    // Seller and reviewer controls affect the same public read snapshot.
+    const managedDb=new pg.Client({connectionString:dbUrl.href});
+    let managedVariant;
+    try{await managedDb.connect();managedVariant=(await managedDb.query("select variant_id from fitmatch.recommendation_rows where model_name='Manual test denim' limit 1")).rows[0].variant_id;}
+    finally{await managedDb.end();}
+    async function publicCheck(status,price){
+      const r=await fetch(origin+"/api/recommendations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:"size_check",variantId:managedVariant,measurementsCm:cm})});
+      assert.equal(r.status,status);if(price!==undefined)assert.equal((await r.json()).results[0].product.priceKrw,price);
+    }
+    async function saveManaged(tab){
+      await tab.getByLabel("변경 사유").fill("Synthetic operations test");
+      await tab.getByRole("checkbox").check();
+      await tab.getByRole("button",{name:"변경 저장"}).click();
+      await tab.getByText("변경이 저장되었습니다.").waitFor();
+    }
+    await device.goto(origin+"/seller/manage",{waitUntil:"networkidle"});
+    await device.getByLabel("판매 조직").selectOption(organizationId);
+    const managedCard=device.locator("article").filter({hasText:"Manual test denim"});
+    await managedCard.getByRole("button",{name:"가격·재고 수정"}).click();
+    await managedCard.getByLabel("가격(원)").fill("49000");
+    await managedCard.getByLabel("재고",{exact:true}).selectOption("sold_out");
+    await saveManaged(device);await publicCheck(404);
+    await managedCard.getByRole("button",{name:"가격·재고 수정"}).click();
+    await managedCard.getByLabel("재고",{exact:true}).selectOption("in_stock");
+    await saveManaged(device);await publicCheck(200,49000);
+    await managedCard.getByRole("button",{name:"판매 중단",exact:true}).click();
+    await saveManaged(device);await publicCheck(404);
+    await reviewer.goto(origin+"/seller/operations",{waitUntil:"networkidle"});
+    const reviewerCard=reviewer.locator("article").filter({hasText:"Manual test denim"});
+    await reviewerCard.getByRole("button",{name:"관리자 차단",exact:true}).click();
+    await saveManaged(reviewer);
+    await device.getByRole("button",{name:"새로고침"}).click();
+    await managedCard.getByRole("button",{name:"판매 재개",exact:true}).click();
+    await saveManaged(device);await publicCheck(404);
+    await reviewer.getByRole("button",{name:"새로고침"}).click();
+    await reviewerCard.getByRole("button",{name:"관리자 차단 해제",exact:true}).click();
+    await saveManaged(reviewer);await publicCheck(200,49000);
+    assert.equal(await device.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth),false);
+    console.log("PASS actual seller operations: price, stock, pause, independent reviewer hold and public read");
     await reviewer.close();
     console.log("PASS actual seller review browser: request, forbidden viewer, distinct reviewer confirmation and public recommendation");
     await device.close();

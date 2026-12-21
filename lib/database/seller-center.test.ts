@@ -95,3 +95,23 @@ test("review queue returns only allowed summary fields",async()=>{
   });
   assert.deepEqual(result.body,{ok:true,queue:[{draft_id:draft,created_at:"2026-12-21",organization_id:org,organization_name:"Fixture",product_count:1}],hasMore:false});
 });
+
+test("managed operations validate precise fields, stock and compare-and-set",async()=>{
+  const req={action:"managed_update",expectedUserId:actor,productId:org,draftId:draft,revision:3,operation:"offer",sizeId:actor,price:49000,stock:"sold_out",reason:"stock update",confirmed:true};
+  for(const bad of [{...req,price:-1},{...req,price:3.5},{...req,stock:"available"},{...req,revision:-1},{...req,confirmed:false},{...req,operation:"hold"},{...req,measurements:{}}]){
+    assert.equal((await handleSellerAction(bad,never)).status,400);
+  }
+  assert.equal((await handleSellerAction(req,async(name,args)=>{
+    assert.equal(name,"fitmatch_update_managed_product");
+    assert.deepEqual(args,{p_product_id:org,p_draft_id:draft,p_revision:3,p_action:"offer",p_size_id:actor,p_price:49000,p_stock:"sold_out",p_reason:"stock update",p_confirmed:true});
+    return {ok:true,status:200,data:"updated"};
+  })).status,200);
+  assert.equal((await handleSellerAction(req,async()=>({ok:true,status:200,data:"conflict"}))).status,409);
+});
+test("managed listing scopes reviewer separately and strips private metadata",async()=>{
+  const req={action:"managed_list",expectedUserId:actor,organizationId:null,reviewer:true,offset:0};
+  assert.equal((await handleSellerAction({...req,organizationId:org},never)).status,400);
+  const clean={product_id:org,draft_id:draft,organization_name:"Shop",brand:"Brand",name:"Denim",seller_paused:false,reviewer_hold:true,revision:1,publication_state:"published",sizes:[{size_id:actor,size_label:"27",price_krw:49000,stock_status:"unknown"}]};
+  const r=await handleSellerAction(req,async()=>({ok:true,status:200,data:[{...clean,secret:"private"}]}));
+  assert.deepEqual(r.body,{ok:true,managed:[clean],hasMore:false});
+});

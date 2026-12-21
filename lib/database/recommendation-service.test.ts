@@ -127,3 +127,15 @@ test("connection requires explicit TLS mode, accepts cleartext only on loopback 
     "https://reader:pw@db.example.invalid/postgres?sslmode=verify-full"])
     assert.equal(validateRecommendationDatabaseUrl(url),null);
 });
+
+test("commercial metadata preserves fit score and rejects inconsistent or sold-out snapshots",async()=>{
+  const offers=rows.map(r=>({...r,price_krw:"49000",stock_status:"unknown"}));
+  const result=await runRecommendation(size,async()=>offers);
+  if(result.status!=="success"||result.mode!=="size_check")assert.fail();
+  assert.equal(result.results[0].score,96);
+  assert.equal("priceKrw" in result.results[0].product && result.results[0].product.priceKrw,49000);
+  assert.equal("stockStatus" in result.results[0].product && result.results[0].product.stockStatus,"unknown");
+  for(const changed of [{price_krw:"-1"},{stock_status:"sold_out"},{price_krw:"50000"}]){
+    assert.deepEqual(await runRecommendation(size,async()=>[{...offers[0],...changed},...offers.slice(1)]),{status:"error",reason:"catalog_unavailable"});
+  }
+});
