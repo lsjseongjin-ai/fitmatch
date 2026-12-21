@@ -155,7 +155,7 @@ try {
     await page.getByLabel("브랜드·상품명 또는 상품 URL").fill("데일리 팬츠");
     await page.getByRole("button",{name:"검색",exact:true}).click();
     await page.getByRole("radio",{name:/루프웨어 데일리 팬츠/}).check();
-    await page.getByLabel("구매 사이즈").selectOption({label:"28"});
+    await page.getByLabel("구매 사이즈",{exact:true}).selectOption({label:"28"});
     await page.getByRole("button",{name:"옷장에 추가"}).click();
     await page.getByRole("status").filter({hasText:"MY FIT 옷장에 추가했습니다."}).waitFor();
     const original=await page.evaluate(()=>localStorage.getItem("fitmatch-my-fit:v1"));
