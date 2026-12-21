@@ -5,12 +5,14 @@ import { productMeasurementKeys } from "../product-storage";
 export const sellerCsvMaxBytes = 128 * 1024;
 // The shared account API has a 512 KiB request bound. A 128 KiB CSV
 // leaves room for JSON escaping and metadata; the existing SQL limit remains.
-export const sellerActions = ["seller_organizations", "seller_list", "seller_get", "seller_submit"] as const;
+export const sellerActions = ["seller_organizations", "seller_list", "seller_get", "seller_submit", "seller_review_request", "review_queue", "review_detail", "review_decide"] as const;
 export type SellerOrganization = {organization_id: string; name: string; role: "owner" | "editor" | "viewer"; feed_key: string | null};
-export type SellerDraftSummary = {draft_id: string; created_at: string; product_count: number};
+export type ReviewState = "draft"|"pending"|"cancelled"|"rejected"|"published";
+export type SellerDraftSummary = {draft_id: string; created_at: string; product_count: number; review_state: ReviewState; review_reason: string|null};
+export type ReviewQueueItem = {draft_id:string;created_at:string;product_count:number;organization_id:string;organization_name:string};
 export type SellerDraftDetail = {draft_id: string; created_at: string; feed_key: string; products: readonly DraftProduct[]};
 export type SellerReceipt = {draft_id: string; result: "inserted" | "unchanged"};
-export type SellerReply = {ok: boolean; reason?: string; organizations?: SellerOrganization[]; drafts?: SellerDraftSummary[]; draft?: SellerDraftDetail; receipt?: SellerReceipt; hasMore?: boolean};
+export type SellerReply = {ok: boolean; reason?: string; organizations?: SellerOrganization[]; drafts?: SellerDraftSummary[]; draft?: SellerDraftDetail; receipt?: SellerReceipt; hasMore?: boolean; queue?: ReviewQueueItem[]; reviewResult?: string};
 
 const record = (x:unknown): x is Record<string,unknown> => !!x && typeof x === "object" && !Array.isArray(x);
 const only = (x:Record<string,unknown>, keys:string[]) => Object.keys(x).length===keys.length && keys.every(k=>Object.hasOwn(x,k));
@@ -28,10 +30,16 @@ function organization(x:unknown): SellerOrganization | null {
      (x.feed_key!==null&&!feedKey(x.feed_key)))return null;
   return {organization_id:x.organization_id,name:x.name,role:x.role,feed_key:x.feed_key};
 }
+const reviewState=(x:unknown):x is ReviewState=>x==="draft"||x==="pending"||x==="cancelled"||x==="rejected"||x==="published";
+function queueItem(x:unknown):ReviewQueueItem|null {
+  if(!record(x)||!id(x.draft_id)||!string(x.created_at,100)||!id(x.organization_id)||!string(x.organization_name,200)||typeof x.product_count!=="number"||!Number.isInteger(x.product_count)||x.product_count<1||x.product_count>200)return null;
+  return {draft_id:x.draft_id,created_at:x.created_at,product_count:x.product_count,organization_id:x.organization_id,organization_name:x.organization_name};
+}
 function summary(x:unknown): SellerDraftSummary | null {
   if(!record(x)||!id(x.draft_id)||!string(x.created_at,100)||
      typeof x.product_count!=="number"||!Number.isInteger(x.product_count)||x.product_count<1||x.product_count>200)return null;
-  return {draft_id:x.draft_id,created_at:x.created_at,product_count:x.product_count};
+  if(!reviewState(x.review_state)||(x.review_reason!==null&&!string(x.review_reason,500)))return null;
+  return {draft_id:x.draft_id,created_at:x.created_at,product_count:x.product_count,review_state:x.review_state,review_reason:x.review_reason};
 }
 // Parse persisted rows with the same contract as a new draft. Construct only
 // supported fields, so unexpected upstream metadata is never returned.
@@ -61,6 +69,7 @@ const fail=(reason:string,status:number):Result=>({status,body:{ok:false,reason}
 const success=(data:Omit<SellerReply,"ok"|"reason">):Result=>({status:200,body:{ok:true,...data}});
 function rpcFailure(result:{status:number;data:unknown}):Result {
   if(result.status===401||result.status===403||(record(result.data)&&result.data.code==="42501"))return fail("seller_forbidden",403);
+  if(record(result.data)&&result.data.code==="40001")return fail("review_conflict",409);
   if(result.status===400&&record(result.data)&&result.data.code==="22023")return fail("invalid_request",400);
   return fail("unavailable",503);
 }
@@ -78,8 +87,43 @@ export async function handleSellerAction(payload:Record<string,unknown>,rpc:Rpc)
     if(!rows.every((x):x is SellerOrganization=>x!==null))return fail("unavailable",503);
     return success({organizations:rows.slice(0,100),hasMore:rows.length===101});
   }
+  if(payload.action==="review_queue"){
+    if(!only(payload,[...base,"offset"])||!offset(payload.offset))return fail("invalid_request",400);
+    const r=await rpc("fitmatch_review_queue",{p_offset:payload.offset});
+    if(!r.ok)return rpcFailure(r);
+    if(!Array.isArray(r.data)||r.data.length>21)return fail("unavailable",503);
+    const rows=r.data.map(queueItem);
+    if(!rows.every((x):x is ReviewQueueItem=>x!==null))return fail("unavailable",503);
+    return success({queue:rows.slice(0,20),hasMore:rows.length===21});
+  }
+  if(payload.action==="review_detail"){
+    if(!only(payload,[...base,"draftId"])||!id(payload.draftId))return fail("invalid_request",400);
+    const r=await rpc("fitmatch_review_detail",{p_draft_id:payload.draftId});
+    if(!r.ok)return rpcFailure(r);
+    if(!Array.isArray(r.data)||r.data.length>1)return fail("unavailable",503);
+    if(!r.data.length)return fail("not_found",404);
+    const row=detail(r.data[0]);
+    return row?.draft_id===payload.draftId?success({draft:row}):fail("unavailable",503);
+  }
+  if(payload.action==="review_decide"){
+    if(!only(payload,[...base,"draftId","decision","reason","evidence","confirmed"])||!id(payload.draftId)||
+      (payload.decision!=="publish"&&payload.decision!=="reject")||!string(payload.reason,500)||!payload.reason.trim()||
+      typeof payload.evidence!=="string"||payload.evidence.length>1000||(payload.decision==="publish"&&!payload.evidence.trim())||
+      payload.confirmed!==true)return fail("invalid_request",400);
+    const r=await rpc("fitmatch_decide_seller_review",{p_draft_id:payload.draftId,p_action:payload.decision,p_reason:payload.reason,p_evidence:payload.evidence,p_confirmed:true});
+    if(!r.ok)return rpcFailure(r);
+    if(r.data==="conflict"||r.data==="identity_conflict")return fail(r.data==="conflict"?"review_conflict":"identity_conflict",409);
+    return r.data===(payload.decision==="publish"?"published":"rejected")?success({reviewResult:String(r.data)}):fail("unavailable",503);
+  }
   if(!id(payload.organizationId))return fail("invalid_request",400);
   const org=payload.organizationId;
+  if(payload.action==="seller_review_request"){
+    if(!only(payload,[...base,"organizationId","draftId","request","confirmed"])||!id(payload.draftId)||(payload.request!=="request"&&payload.request!=="cancel")||payload.confirmed!==true)return fail("invalid_request",400);
+    const r=await rpc("fitmatch_request_seller_review",{p_organization_id:org,p_draft_id:payload.draftId,p_action:payload.request,p_confirmed:true});
+    if(!r.ok)return rpcFailure(r);
+    if(r.data==="conflict")return fail("review_conflict",409);
+    return r.data===(payload.request==="request"?"pending":"cancelled")?success({reviewResult:String(r.data)}):fail("unavailable",503);
+  }
   if(payload.action==="seller_list"){
     if(!only(payload,[...base,"organizationId","offset"])||!offset(payload.offset))return fail("invalid_request",400);
     const result=await rpc("fitmatch_list_seller_drafts",{p_organization_id:org,p_offset:payload.offset});

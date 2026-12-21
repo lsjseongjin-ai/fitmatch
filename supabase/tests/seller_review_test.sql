@@ -1,0 +1,72 @@
+begin;
+create extension if not exists pgtap with schema extensions;
+set local search_path = pg_catalog, public, extensions;
+select plan(30);
+insert into auth.users(id,email) values
+ ('14000000-0000-0000-0000-000000000001','review-seller@example.invalid'),
+ ('14000000-0000-0000-0000-000000000002','review-admin@example.invalid'),
+ ('14000000-0000-0000-0000-000000000003','review-viewer@example.invalid');
+insert into fitmatch.seller_organizations(id,name,feed_key) values ('24000000-0000-0000-0000-000000000001','Review shop','review-a');
+insert into fitmatch.seller_memberships values
+ ('24000000-0000-0000-0000-000000000001','14000000-0000-0000-0000-000000000001','owner'),
+ ('24000000-0000-0000-0000-000000000001','14000000-0000-0000-0000-000000000003','viewer');
+insert into fitmatch.catalog_reviewers values
+ ('14000000-0000-0000-0000-000000000002'),('14000000-0000-0000-0000-000000000001');
+set local fitmatch_test.review_feed='[{"product_id":"one","brand":"Review Fixture","name":"Review Denim","audience":"women","pants_type":"denim","product_url":"https://example.invalid/review","sizes":[{"size_label":"27","price_krw":59000,"measurements":{"waist":35,"hip":46,"thigh":29,"rise":29,"hem":21,"length":99}},{"size_label":"29","price_krw":59000,"measurements":{"waist":38,"hip":49,"thigh":30,"rise":30,"hem":22,"length":101}}]}]';
+set local role authenticated;
+set local request.jwt.claim.sub='14000000-0000-0000-0000-000000000001';
+select set_config('fitmatch_test.review_draft',(select draft_id::text from public.fitmatch_submit_seller_draft('24000000-0000-0000-0000-000000000001','review-a',current_setting('fitmatch_test.review_feed')::jsonb,true)),true);
+select is((select review_state from public.fitmatch_list_seller_drafts('24000000-0000-0000-0000-000000000001',0)),'draft','private draft initially');
+select throws_ok($$select public.fitmatch_request_seller_review('24000000-0000-0000-0000-000000000001',current_setting('fitmatch_test.review_draft')::uuid,'request',false)$$,'22023',null,'request consent required');
+select is(public.fitmatch_request_seller_review('24000000-0000-0000-0000-000000000001',current_setting('fitmatch_test.review_draft')::uuid,'request',true),'pending','seller requests review');
+select is((select count(*)::int from public.fitmatch_review_queue(0)),0,'dual role cannot see own queue');
+select throws_ok($$select public.fitmatch_decide_seller_review(current_setting('fitmatch_test.review_draft')::uuid,'publish','checked','permission',true)$$,'42501',null,'dual role cannot self approve');
+select is(public.fitmatch_request_seller_review('24000000-0000-0000-0000-000000000001',current_setting('fitmatch_test.review_draft')::uuid,'cancel',true),'cancelled','seller cancels before decision');
+select is(public.fitmatch_request_seller_review('24000000-0000-0000-0000-000000000001',current_setting('fitmatch_test.review_draft')::uuid,'request',true),'pending','cancelled revision can request again');
+set local request.jwt.claim.sub='14000000-0000-0000-0000-000000000003';
+select throws_ok($$select public.fitmatch_request_seller_review('24000000-0000-0000-0000-000000000001',current_setting('fitmatch_test.review_draft')::uuid,'cancel',true)$$,'42501',null,'viewer cannot cancel');
+select throws_ok($$select * from public.fitmatch_review_queue(0)$$,'42501',null,'viewer cannot read reviewer queue');
+set local request.jwt.claim.sub='14000000-0000-0000-0000-000000000002';
+select is((select count(*)::int from public.fitmatch_review_queue(0)),1,'independent reviewer sees pending request');
+select is((select products from public.fitmatch_review_detail(current_setting('fitmatch_test.review_draft')::uuid)),current_setting('fitmatch_test.review_feed')::jsonb,'reviewer reads exact snapshot');
+select throws_ok($$select public.fitmatch_decide_seller_review(current_setting('fitmatch_test.review_draft')::uuid,'publish','checked','',true)$$,'22023',null,'publication requires evidence');
+select is(public.fitmatch_decide_seller_review(current_setting('fitmatch_test.review_draft')::uuid,'publish','checked','synthetic permission',true),'published','approved batch published');
+select is(public.fitmatch_decide_seller_review(current_setting('fitmatch_test.review_draft')::uuid,'publish','checked','synthetic permission',true),'conflict','repeat decision blocked');
+reset role;
+select is((select count(*)::int from fitmatch.recommendation_rows where model_name='Review Denim'),12,'two sizes six measurements each');
+select set_config('fitmatch_test.review_variant',(select variant_id::text from fitmatch.seller_catalog_links),true);
+-- Create two later drafts before either is approved.
+update fitmatch.seller_drafts set created_at=now()-interval '1 day' where id=current_setting('fitmatch_test.review_draft')::uuid;
+set local role authenticated;
+set local request.jwt.claim.sub='14000000-0000-0000-0000-000000000001';
+select set_config('fitmatch_test.review_revision',(select draft_id::text from public.fitmatch_submit_seller_draft('24000000-0000-0000-0000-000000000001','review-a',
+ jsonb_set(current_setting('fitmatch_test.review_feed')::jsonb #- '{0,sizes,1}','{0,sizes,0,measurements,waist}','36'),true)),true);
+select set_config('fitmatch_test.review_stale',(select draft_id::text from public.fitmatch_submit_seller_draft('24000000-0000-0000-0000-000000000001','review-a',
+ jsonb_set(current_setting('fitmatch_test.review_feed')::jsonb,'{0,sizes,0,measurements,waist}','37'),true)),true);
+select is(public.fitmatch_request_seller_review('24000000-0000-0000-0000-000000000001',current_setting('fitmatch_test.review_revision')::uuid,'request',true),'pending','revision requested');
+select is(public.fitmatch_request_seller_review('24000000-0000-0000-0000-000000000001',current_setting('fitmatch_test.review_stale')::uuid,'request',true),'pending','competing revision requested');
+set local request.jwt.claim.sub='14000000-0000-0000-0000-000000000002';
+select is(public.fitmatch_decide_seller_review(current_setting('fitmatch_test.review_revision')::uuid,'publish','revision checked','synthetic permission',true),'published','revision published atomically');
+select is(public.fitmatch_decide_seller_review(current_setting('fitmatch_test.review_stale')::uuid,'publish','stale checked','synthetic permission',true),'conflict','stale review cannot overwrite revision');
+select is(public.fitmatch_decide_seller_review(current_setting('fitmatch_test.review_stale')::uuid,'reject','outdated','',true),'rejected','reviewer rejects stale batch');
+reset role;
+select is((select count(*)::int from fitmatch.recommendation_rows where model_name='Review Denim'),6,'omitted size withdrawn');
+select is((select normalized_cm from fitmatch.recommendation_rows where model_name='Review Denim' and measurement_key='waist_flat_width'),36::numeric,'current approved size changed');
+select is((select variant_id::text from fitmatch.seller_catalog_links),current_setting('fitmatch_test.review_variant'),'stable variant ID retained');
+select is((select count(*)::int from fitmatch.measurement_sets where first_published_at is not null),3,'old approved versions preserved');
+select is((select count(*)::int from fitmatch.seller_review_events where action='publish'),2,'approval audit trail');
+-- Malformed later row must roll back the entire approval, including an earlier valid product.
+set local role authenticated;
+set local request.jwt.claim.sub='14000000-0000-0000-0000-000000000001';
+select throws_ok($$insert into fitmatch.catalog_reviewers values('14000000-0000-0000-0000-000000000003')$$,'42501',null,'seller cannot provision reviewer');
+select set_config('fitmatch_test.bad_batch',(select draft_id::text from public.fitmatch_submit_seller_draft('24000000-0000-0000-0000-000000000001','review-a',
+ jsonb_build_array((current_setting('fitmatch_test.review_feed')::jsonb->0)||'{"product_id":"valid-new","name":"Atomic valid"}'::jsonb,
+ (current_setting('fitmatch_test.review_feed')::jsonb->0)||'{"product_id":"z-bad-new","name":"Atomic invalid","product_url":"https://127.0.0.1/item"}'::jsonb),true)),true);
+select is(public.fitmatch_request_seller_review('24000000-0000-0000-0000-000000000001',current_setting('fitmatch_test.bad_batch')::uuid,'request',true),'pending','batch waits for validation');
+set local request.jwt.claim.sub='14000000-0000-0000-0000-000000000002';
+select throws_ok($$select public.fitmatch_decide_seller_review(current_setting('fitmatch_test.bad_batch')::uuid,'publish','checked','synthetic permission',true)$$,'22023',null,'bad URL rolls back entire batch');
+reset role;
+select is((select count(*)::int from fitmatch.products where model_name in ('Atomic valid','Atomic invalid')),0,'no product partially published');
+select is((select review_state from fitmatch.seller_drafts where id=current_setting('fitmatch_test.bad_batch')::uuid),'pending','failed approval preserves pending state');
+select * from finish();
+rollback;

@@ -4,30 +4,21 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { requestAccount, type AccountReply } from "../../../lib/database/account-client";
 import type { AccountUser } from "../../../lib/database/account-pilot";
-import { previewSellerDraft, type DraftProduct, type SellerDraftPreview } from "../../../lib/database/seller-draft";
+import { previewSellerDraft, type SellerDraftPreview } from "../../../lib/database/seller-draft";
 import { sellerCsvHeader, sellerCsvMaxBytes, type SellerOrganization, type SellerDraftSummary, type SellerDraftDetail } from "../../../lib/database/seller-center";
-import { productMeasurementKeys } from "../../../lib/product-storage";
-import ManualProduct, { measurementLabels } from "./manual";
+import ManualProduct from "./manual";
+import Products from "./products";
 
 const button="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold disabled:opacity-40";
 const primary="rounded-lg bg-black px-4 py-2 text-sm font-semibold text-white disabled:opacity-40";
 const field="w-full min-w-0 rounded-lg border border-gray-300 px-3 py-2";
+const states={draft:"비공개 초안",pending:"검토 대기",cancelled:"검토 취소",rejected:"반려",published:"공개 승인 이력"};
 const messages:Record<string,string>={
+  review_conflict:"다른 버전이 먼저 승인되었거나 상태가 변경되었습니다. 최신 자료를 확인해 주세요.",
   signed_out:"로그인한 뒤 판매자 센터를 이용해 주세요.",account_changed:"로그인 계정이 변경되었습니다. 다시 확인해 주세요.",
   unavailable:"개발용 계정 또는 판매자 데이터에 연결되지 않았습니다. 새로고침 후 다시 시도해 주세요.",
-  seller_forbidden:"이 판매 조직을 조회하거나 등록할 권한이 없습니다.",not_found:"초안을 찾을 수 없습니다.",invalid_request:"상품 정보와 판매 조직, 확인 여부를 다시 확인해 주세요.",
+  seller_forbidden:"이 판매 조직을 조회하거나 등록할 권한이 없습니다.",not_found:"초안을 찾을 수 없습니다.",invalid_request:"상품 정보와 판매 조직, 확인 여부를 다시 확인해 주세요. 검토 요청에는 모든 상품의 공개 URL이 필요합니다.",
 };
-function Products({products}:{products:readonly DraftProduct[]}){
-  return <ul className="divide-y divide-gray-200">{products.map(p=><li key={p.product_id} className="space-y-2 py-3">
-    <p className="font-semibold break-words">{p.brand} · {p.name}</p>
-    <p className="text-xs text-gray-600 break-all">{p.product_id}{p.product_url?" · "+p.product_url:""}</p>
-    <div className="max-w-full overflow-x-auto"><table className="w-full whitespace-nowrap text-right text-xs">
-      <caption className="sr-only">{p.name} 사이즈별 가격과 실측</caption>
-      <thead><tr className="border-b"><th className="p-2 text-left">사이즈</th><th className="p-2">가격 (원)</th>{productMeasurementKeys.map(k=><th key={k} className="p-2">{measurementLabels[k]} (cm)</th>)}</tr></thead>
-      <tbody>{p.sizes.map(s=><tr className="border-b border-gray-100" key={s.size_label}><th scope="row" className="p-2 text-left">{s.size_label}</th><td className="p-2">{s.price_krw.toLocaleString("ko-KR")}</td>{productMeasurementKeys.map(k=><td key={k} className="p-2">{s.measurements[k]}</td>)}</tr>)}</tbody>
-    </table></div>
-  </li>)}</ul>;
-}
 
 export default function SellerCenter(){
   const [user,setUser]=useState<AccountUser|null>(null);
@@ -114,7 +105,7 @@ export default function SellerCenter(){
   }
 
   return <main lang="ko" className="mx-auto w-full min-w-0 max-w-4xl space-y-5 px-4 py-8">
-    <header className="flex flex-wrap items-center justify-between gap-3"><Link href="/" className="text-xl font-black">FITMATCH</Link><Link href="/seller/catalog" className="text-sm underline">기존 CSV 체험</Link></header>
+    <header className="flex flex-wrap items-center justify-between gap-3"><Link href="/" className="text-xl font-black">FITMATCH</Link><div className="flex gap-3"><Link href="/seller/review" className="text-sm underline">검토자 페이지</Link><Link href="/seller/catalog" className="text-sm underline">기존 CSV 체험</Link></div></header>
     <section><h1 className="text-3xl font-bold">판매자 센터</h1><p className="mt-2 text-sm text-gray-600">상품과 사이즈별 실측을 등록합니다. 검토 전 초안은 내 판매 조직에만 공개되며 소비자 추천에는 반영되지 않습니다.</p></section>
     {!user?<section className="rounded-xl border p-5"><Link className={primary} href="/my-fit/account">계정 로그인</Link><p className="mt-3 text-sm text-gray-600">현재는 승인된 테스트 판매 조직만 이용할 수 있습니다.</p></section>:<>
       <section className="space-y-3 rounded-xl border p-5">
@@ -145,12 +136,19 @@ export default function SellerCenter(){
         <section className="space-y-3 rounded-xl border p-5"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-xl font-bold">등록한 초안</h2><button className={button} disabled={busy} onClick={()=>void run(async()=>{await listDrafts(user,orgId,draftPage);})}>목록 새로고침</button></div>
           {drafts.length===0&&!busy&&<p className="text-sm text-gray-600">등록한 초안이 없습니다.</p>}
           <ul className="divide-y">{drafts.map(d=><li key={d.draft_id} className="space-y-2 py-3">
-            <p className="text-sm font-semibold">상품 {d.product_count}개 · 비공개 초안</p><p className="text-xs text-gray-600">{d.created_at}</p>
+            <p className="text-sm font-semibold">상품 {d.product_count}개 · {states[d.review_state]}</p><p className="text-xs text-gray-600">{d.created_at}</p>
             <button className={button} disabled={busy} onClick={()=>void run(async()=>{setDetail(null);const r=await requestAccount({action:"seller_get",expectedUserId:user.id,organizationId:orgId,draftId:d.draft_id});if(r.ok&&r.draft)setDetail(r.draft);else error(r);})}>실측 확인</button>
             {detail?.draft_id===d.draft_id&&<Products products={detail.products}/>}
+            {d.review_reason&&<p className="text-sm break-words">반려 사유: {d.review_reason}</p>}
+            {editable&&(["draft","cancelled","pending"].includes(d.review_state))&&<button className={button+" ml-2"} disabled={busy} onClick={()=>{
+              const action=d.review_state==="pending"?"cancel":"request";
+              if(!window.confirm(action==="request"?"실측표와 상품 URL을 확인했고, 검토자에게 검토를 요청하시겠습니까?":"검토 요청을 취소하시겠습니까?"))return;
+              void run(async()=>{const r=await requestAccount({action:"seller_review_request",expectedUserId:user.id,organizationId:orgId,draftId:d.draft_id,request:action,confirmed:true});if(!r.ok){error(r);return;}if(await listDrafts(user,orgId,draftPage))setMessage(action==="request"?"검토를 요청했습니다. 승인될 때까지 공개되지 않습니다.":"검토 요청을 취소했습니다.");});
+            }}>{d.review_state==="pending"?"검토 요청 취소":"검토 요청"}</button>}
+
           </li>)}</ul>
           <div className="flex gap-2">{draftPage>0&&<button className={button} disabled={busy} onClick={()=>void run(async()=>{await listDrafts(user,orgId,draftPage-20);})}>이전</button>}{draftMore&&<button className={button} disabled={busy} onClick={()=>void run(async()=>{await listDrafts(user,orgId,draftPage+20);})}>다음</button>}</div>
-          <p className="text-xs text-gray-600">수정한 동일 상품은 새 초안으로 등록되며 기존 초안을 덮어쓰지 않습니다. 승인과 공개 기능은 아직 연결되지 않았습니다.</p>
+          <p className="text-xs text-gray-600">수정은 동일 상품 ID의 전체 사이즈표를 새 초안으로 등록하세요. 승인된 수정본만 공개 실측을 교체하며, 이전 승인 이력은 보존됩니다. 상품명·브랜드·URL 등 식별 정보 변경은 별도 검토가 필요합니다.</p>
         </section>
       </>}
     </>}

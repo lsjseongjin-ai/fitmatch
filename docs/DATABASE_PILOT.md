@@ -178,3 +178,8 @@ node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-
 - `public.fitmatch_list_seller_organizations`, `fitmatch_list_seller_drafts`, `fitmatch_get_seller_draft`, `fitmatch_submit_seller_draft`는 security invoker로 개인 JWT의 기존 RLS와 멤버십을 적용한다. 제출은 기존 `fitmatch.submit_seller_feed_draft`에 위임한다. 조직 간 읽기/쓰기와 조회 전용 쓰기를 거부하고, 같은 배치는 기존 영수증을 반환하며 다른 데이터는 새 배치로 보존한다. 서비스 역할 키는 사용하지 않는다.
 - 조직과 멤버십 및 피드 키는 개발용 DB 운영자가 배정한다. 판매자 자가 가입으로 조직 권한이 생성되지 않는다. 초안이 즉시 공개되지는 않으며 보관한 초안을 직접 수정·삭제하거나 승인/공개하는 화면은 아직 없다. 검토 승인 단계는 별도 트랜잭션으로 구현할 예정이다.
 - 검증: 기존 자동 테스트에 6개 추가(277개), SQL에 20개 추가(147개, 로컬 PGlite shim). 실제 Chromium 모바일 화면에서는 합성 Supabase HTTP로 end-to-end 등록·복원·오류 경로를 확인했다. `scripts/verify-account-pilot.mjs`에는 실제 일회용 Supabase로 조직 소유자·조회 전용·타 조직 API 접근 및 공개 추천 격리, 편집자 모바일 직접 등록과 복원의 테스트를 추가했다. 정식 Supabase CI 결과는 별도로 기록한다.
+
+## v15.2 판매자 검토·공개 파일럿
+- `catalog_reviewers`는 운영 DB 관리자가 별도 배정하는 계정 목록이고 인증 사용자의 직접 등록/수정 권한은 없다. 판매자 자신의 조직과 요청자는 승인할 수 없다. 별도 초안 복제 없이 기존 초안 행에 요청 상태, 기준 버전 및 결정 기록을 저장한다. `seller_review_events`에 요청·취소·반려·승인 이력을 기록한다.
+- 승인 시 조직 및 초안 잠금 아래 요청 당시의 상품별 현재 승인 초안 ID를 비교한다. 변경되었으면 승인하지 않는다. `seller_catalog_links`는 조직+판매자 상품 ID와 동일한 상품·옵션 ID를 연결한다. 기존 상품의 브랜드·이름·URL·대상·분류가 달라지면 자동 승인하지 않는다. 변경된 실측은 새 검증 세트를 만들고, 승인을 통해 이전 바인딩을 대체한다. 이 과정에서 일부 실패가 있으면 전체 배치가 롤백된다.
+- 공개는 실제 근거를 확인한 독립 검토자가 명시적으로 승인하는 개발 파일럿이다. 기존 승인·철회 엔진으로 사이즈를 게시한다. 판매자 가격 및 대상/종류 정보는 초안에 보존되지만 서버 추천의 가격·재고 필터에는 아직 연결하지 않는다. 운영 데이터 출처 확인·판매자 상품별 철회 화면 및 삭제/정정 정책은 후속 작업이다.

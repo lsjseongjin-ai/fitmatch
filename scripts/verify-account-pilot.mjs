@@ -235,6 +235,7 @@ try {
     await device.getByLabel("상품 ID").fill("manual-01");
     await device.getByLabel("브랜드",{exact:true}).fill("Fixture");
     await device.getByLabel("상품명",{exact:true}).fill("Manual test denim");
+    await device.getByLabel("상품 URL (선택)").fill("https://example.invalid/manual-denim");
     await device.getByLabel("사이즈",{exact:true}).fill("27");
     await device.getByLabel("가격 (원)").fill("59000");
     for(const [k,v] of Object.entries(cm))await device.getByLabel(labels[k]+" (cm)").fill(String(v));
@@ -249,6 +250,37 @@ try {
     await device.getByText("Fixture · Manual test denim",{exact:true}).waitFor();
     assert.equal(await device.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth),false);
     console.log("PASS actual Supabase + mobile Chromium seller direct registration, consent, private draft restore");
+    // Real account review: seller requests, a separately assigned reviewer approves.
+    // Locate the batch from its visible detail and control; prior fixture is also present.
+    const batch=device.locator("li").filter({has:device.getByText("Fixture · Manual test denim",{exact:true})}).filter({has:device.getByRole("button",{name:"검토 요청",exact:true})}).first();
+    device.once("dialog",dialog=>dialog.accept());
+    await batch.getByRole("button",{name:"검토 요청",exact:true}).click();
+    await device.getByText(/검토를 요청했습니다/).waitFor();
+    await post({action:"review_queue",expectedUserId:viewer.id,offset:0},viewer.cookie,origin,403);
+    const reviewerAdmin=new pg.Client({connectionString:dbUrl.href});
+    try{await reviewerAdmin.connect();await reviewerAdmin.query("insert into fitmatch.catalog_reviewers(user_id) values($1)",[b.id]);}
+    finally{await reviewerAdmin.end();}
+    const reviewer=await browser.newPage({viewport:{width:390,height:844}});
+    await reviewer.context().addCookies([{name:"fitmatch_account_pilot",value:b.cookie.split("=")[1],domain:"127.0.0.1",path:"/api/account",httpOnly:true,sameSite:"Strict"}]);
+    await reviewer.goto(origin+"/seller/review",{waitUntil:"networkidle"});
+    await reviewer.getByRole("button",{name:"초안 검토"}).click();
+    await reviewer.getByText("Fixture · Manual test denim",{exact:true}).waitFor();
+    await reviewer.getByLabel("상품 식별·실측표 확인 근거").fill("Synthetic fixture verified");
+    await reviewer.getByLabel("저장·재사용·표시 권한 확인 근거").fill("Synthetic use only");
+    assert.equal(await reviewer.getByRole("button",{name:"승인 및 공개",exact:true}).isDisabled(),true);
+    await reviewer.getByRole("checkbox").check();
+    await reviewer.getByRole("button",{name:"승인 및 공개",exact:true}).click();
+    await reviewer.getByText("승인된 실측을 공개 추천에 반영했습니다.").waitFor();
+    const publication=new pg.Client({connectionString:dbUrl.href});
+    try{
+      await publication.connect();
+      const published=await publication.query("select variant_id, size_label, normalized_cm from fitmatch.recommendation_rows where model_name='Manual test denim' and measurement_key='waist_flat_width'");
+      assert.equal(published.rows.length,1);assert.equal(published.rows[0].size_label,"27");assert.equal(Number(published.rows[0].normalized_cm),cm.waist);
+      const response=await fetch(origin+"/api/recommendations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:"size_check",variantId:published.rows[0].variant_id,measurementsCm:cm})});
+      assert.equal(response.status,200);assert.ok((await response.text()).includes("Manual test denim"));
+    }finally{await publication.end();}
+    await reviewer.close();
+    console.log("PASS actual seller review browser: request, forbidden viewer, distinct reviewer confirmation and public recommendation");
     await device.close();
     console.log("PASS separate mobile browser account reference restored and both actual DB recommendation results match 27/96, measurements-only payload");
     await page.getByRole("button",{name:"로그아웃"}).click();

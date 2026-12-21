@@ -61,3 +61,37 @@ test("seller actions inherit verified account and Origin guard before RPC",async
   assert.equal(reply.status,200);assert.equal(reply.headers.get("cache-control"),"no-store");
   assert.deepEqual(await reply.json(),{ok:true,receipt:{draft_id:draft,result:"inserted"}});
 });
+
+test("seller review request only permits confirmed request/cancel and exact organization scope",async()=>{
+  const req={...base,action:"seller_review_request",draftId:draft,request:"request",confirmed:true};
+  for(const bad of [{...req,confirmed:false},{...req,request:"publish"},{...req,product:product.products}]){
+    assert.equal((await handleSellerAction(bad,never)).status,400);
+  }
+  const r=await handleSellerAction(req,async(name,args)=>{
+    assert.equal(name,"fitmatch_request_seller_review");
+    assert.deepEqual(args,{p_organization_id:org,p_draft_id:draft,p_action:"request",p_confirmed:true});
+    return {ok:true,status:200,data:"pending"};
+  });
+  assert.deepEqual(r.body,{ok:true,reviewResult:"pending"});
+});
+test("review decision requires explicit evidence and prevents client-supplied product data",async()=>{
+  const req={action:"review_decide",expectedUserId:actor,draftId:draft,decision:"publish",reason:"checked",evidence:"seller rights",confirmed:true};
+  for(const bad of [{...req,confirmed:false},{...req,evidence:" "},{...req,products:product.products}]){
+    assert.equal((await handleSellerAction(bad,never)).status,400);
+  }
+  const r=await handleSellerAction(req,async(name,args)=>{
+    assert.equal(name,"fitmatch_decide_seller_review");
+    assert.deepEqual(args,{p_draft_id:draft,p_action:"publish",p_reason:"checked",p_evidence:"seller rights",p_confirmed:true});
+    return {ok:true,status:200,data:"published"};
+  });
+  assert.deepEqual(r.body,{ok:true,reviewResult:"published"});
+  assert.equal((await handleSellerAction(req,async()=>({ok:true,status:200,data:"conflict"}))).status,409);
+  assert.equal((await handleSellerAction(req,async()=>({ok:false,status:403,data:{code:"42501"}}))).status,403);
+});
+test("review queue returns only allowed summary fields",async()=>{
+  const result=await handleSellerAction({action:"review_queue",expectedUserId:actor,offset:0},async(name,args)=>{
+    assert.equal(name,"fitmatch_review_queue");assert.deepEqual(args,{p_offset:0});
+    return {ok:true,status:200,data:[{draft_id:draft,created_at:"2026-12-21",organization_id:org,organization_name:"Fixture",product_count:1,secret:"private"}]};
+  });
+  assert.deepEqual(result.body,{ok:true,queue:[{draft_id:draft,created_at:"2026-12-21",organization_id:org,organization_name:"Fixture",product_count:1}],hasMore:false});
+});
