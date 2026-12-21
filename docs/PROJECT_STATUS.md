@@ -66,4 +66,4 @@ Next.js 16.4.6 App Router, React 19.3.0, TypeScript 5(strict), Tailwind CSS 4.3.
 
 - v12.6 GitHub Actions [실행 결과](https://github.com/lsjseongjin-ai/fitmatch/actions/runs/50739731557): 일회용 Supabase 시작/종료, 정식 pgTAP 3개 파일·63개 단언, 두 합성 계정 가입/로그인/사용자 조회, 무효 토큰 거절 및 익명/인증 사용자의 비공개 fitmatch Data API 접근 차단 모두 성공. 네이티브 PostgreSQL 동시성 6개도 CI에서 재통과했다. 검증 대상 코드 커밋은 `25fbe3d`이며 운영 DB 및 앱의 로그인·서버 연결은 별도 과제다.
 
-- 2026-12-21 v13.1: DB에 승인된 바지 사이즈를 선택적으로 게시/철회하는 트랜잭션을 추가했다. 수치 6개·출처 권한·승인 상태·현재 선택 버전을 재검사하고 게시 후 변경을 차단한다. 기존 248개 Node 테스트 및 타입·린트·빌드 통과. 실제 PostgreSQL 17.12 동시성 기존 6개+게시 3개 통과; PGlite SQL 기존 63개+신규 30개 통과. GitHub 정식 pgTAP/Auth CI 결과 확인 예정. 화면과 운영 DB는 아직 연결하지 않았다.
+- 2026-12-21 v13.1: DB에 승인된 바지 사이즈를 선택적으로 게시/철회하는 트랜잭션을 추가했다. 수치 6개·출처 권한·승인 상태·현재 선택 버전을 재검사하고 게시 후 변경을 차단한다. 기존 248개 Node 테스트 및 타입·린트·빌드 통과. 실제 PostgreSQL 17.12 동시성 기존 6개+게시 3개 통과; PGlite SQL 기존 63개+신규 30개 통과. GitHub 정식 Supabase pgTAP 93개·Auth·비공개 API 경계 및 동시성 9개 검증 통과([CI 결과](https://github.com/lsjseongjin-ai/fitmatch/actions/runs/50740976846), 코드 커밋 d5f25b8). 화면과 운영 DB는 아직 연결하지 않았다.
