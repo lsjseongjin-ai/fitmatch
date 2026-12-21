@@ -108,7 +108,7 @@ test("approved provider pins IP and preserves TLS and Host; lookup still require
 });
 
 test("redirect, HTTP error, wrong media, compression, invalid or oversized body fail closed", async () => {
-  for (const response of [
+  const responses: FakeResponse[] = [
     { status: 302, headers: { location: "https://127.0.0.1" } },
     { status: 500 },
     { headers: { "content-type": "text/html" } },
@@ -119,7 +119,8 @@ test("redirect, HTTP error, wrong media, compression, invalid or oversized body 
     { chunks: [Buffer.from([0xff])] },
     { complete: false },
     { headers: { "content-type": "application/json", "content-length": "1" } },
-  ]) {
+  ];
+  for (const response of responses) {
     const f = fixture(response);
     const result = await lookupWithPilot(url, () => [], [createApprovedJsonProvider(config, f.deps)]);
     assert.equal(result.status, "source_failed");

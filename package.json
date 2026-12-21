@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "typecheck": "next typegen && tsc --noEmit --incremental false",
     "ocr:setup": "mkdir -p node_modules/.cache/fitmatch && swiftc -module-cache-path node_modules/.cache/fitmatch/modules scripts/fit-ocr.swift -o node_modules/.cache/fitmatch/fit-ocr",
     "seller:publish": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-test-hooks.mjs ./scripts/publish-seller-feed.mjs",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-test-hooks.mjs --test \"lib/**/*.test.ts\""

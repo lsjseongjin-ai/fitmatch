@@ -60,3 +60,16 @@
 - 서버 재검증 후 행 순서를 정규화하고 해시를 계산해 조직별 동일 피드 재전송은 동일 초안으로 처리한다. 다른 데이터는 별도 초안이며 일부 행만 반영하지 않는다. 실제 저장되는 payload는 미검증 상태의 비공개 초안뿐이다. 상품/실측 카탈로그와 size_publications에는 기록하지 않는다. 상품 URL은 저장용 검증이며 네트워크 접근 또는 이용 권한을 부여하지 않는다.
 - 신규 Node 테스트 7개 포함 제한 실행 154개 통과(신규 개발 70, 기존 관련 회귀 84). [SQL 테스트](../supabase/tests/seller_draft_import_test.sql) 16개 단언 추가(전체 63개). PostgreSQL·동시 제출·RLS 실제 실행, 서버/화면 연동, 실제 출처 승인과 게시 트랜잭션은 미구현 또는 미검증이다. 운영 배포 없음.
 - 다음은 기능 추가보다 누적 통합 검증을 우선한다. 일회용 DB에서 전체 마이그레이션 및 pgTAP 실행, 프로젝트 전체 테스트/TypeScript/ESLint/빌드 확인 후 승인된 실측의 게시 및 위젯 연결을 구현한다.
+
+## v12.5 누적 통합 검증 (2026-12-21)
+
+- 전체 소스와 의존성 설치 후 Node 테스트 248개, 새 `npm run typecheck`(라우트 타입 생성 포함), ESLint, Next.js 배포용 빌드 통과. OCR API의 중복 런타임 선언과 외부 조회 테스트 fixture 타입 오류를 수정했다. 운영 모드 OCR POST는 403으로 계속 차단됨을 확인했다. 전체 화면·정적 쇼핑몰 데모 11개 HTTP 경로는 200을 반환했다. 브라우저 상호작용은 실행 파일 부재로 재검증하지 못했다.
+- PGlite 0.6.3 (PostgreSQL 19.0 WASM) 일회용 메모리 DB에서 실제 SQL 마이그레이션 4개를 순서대로 실행하고 기존 SQL 테스트의 32 + 16 + 15 = 63개 단언을 모두 통과했다. 이 확인은 합성 auth.users/역할/auth.uid()와 제한된 pgTAP 호환 단언 함수를 사용한다. 실제 Supabase Auth·정식 pgTAP·PostgREST·다중 세션 경합·지원 버전 차이를 대체하지 않는다. 운영 DB에는 연결하지 않았다.
+- 재현: PGlite는 제품 의존성에 추가하지 않았다. 별도 임시 디렉터리에 설치한 후 기존 SQL을 실행한다.
+
+```sh
+npm install --prefix /tmp/fitmatch-db-check --no-save --no-audit --no-fund @electric-sql/pglite@0.6.3
+node scripts/verify-db-pilot.mjs /tmp/fitmatch-db-check/node_modules/@electric-sql/pglite/dist/index.js
+```
+
+- 다음 단계: 실제 비운영 Supabase에서 정식 SQL 테스트와 별도 세션 격리·동시성 검증을 먼저 수행하고, 승인 실측 게시/조회·위젯 연결을 구현한다. 실제 외부 출처는 승인 전 활성화하지 않는다. 기존 localStorage 및 main 유지.

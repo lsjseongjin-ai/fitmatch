@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-export const runtime = "nodejs";
 const execute = promisify(execFile);
 const maxBytes = 5 * 1024 * 1024;
 let running = false;
