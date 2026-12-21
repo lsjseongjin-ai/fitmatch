@@ -3,12 +3,12 @@ import { normalizeLabel } from "../catalog/labels";
 import { parsePilotQuery } from "../fit-intake/lookup-pilot";
 import { productMeasurementKeys, type MeasurementKey } from "../product-storage";
 
-type DraftSize = Readonly<{
+export type DraftSize = Readonly<{
   size_label: string;
   price_krw: number;
   measurements: Record<MeasurementKey, number>;
 }>;
-type DraftProduct = Readonly<{
+export type DraftProduct = Readonly<{
   product_id: string; brand: string; name: string;
   audience: string; pants_type: string; product_url: string | null;
   sizes: readonly DraftSize[];

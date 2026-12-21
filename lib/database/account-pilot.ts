@@ -1,4 +1,5 @@
 // Local-only account pilot. No service-role key, refresh token, or production endpoint.
+import { handleSellerAction, sellerActions } from "./seller-center";
 import type { LegacyWardrobeRow } from "./wardrobe-import";
 import { parsePersonalCm, parsePersonalReference } from "./account-reference";
 
@@ -99,7 +100,7 @@ export async function handleAccountRequest(req:Request,config:AccountConfig|null
       if(token){try{await call("/auth/v1/logout?scope=local",token,{});}catch{/* local sign-out still succeeds */}}
       return success({},clearCookie);
     }
-    if(!["session","list","import","delete","reference_get","reference_save","reference_activate","reference_remove"].includes(action))return fail("invalid_request",400);
+    if(!["session","list","import","delete","reference_get","reference_save","reference_activate","reference_remove",...sellerActions].includes(action))return fail("invalid_request",400);
     const token=getToken(req);if(!token)return fail("signed_out",401,clearCookie);
     const verified=await call("/auth/v1/user",token);
     if(!verified.ok)return verified.status===401||verified.status===403?fail("signed_out",401,clearCookie):fail("unavailable",503);
@@ -107,6 +108,10 @@ export async function handleAccountRequest(req:Request,config:AccountConfig|null
     if(action==="session")return only(payload,["action"])?success({user}):fail("invalid_request",400);
     // An account ID is a concurrency guard only, never a source of authorization.
     if(payload.expectedUserId!==user.id)return fail("account_changed",409);
+    if(sellerActions.some(value=>value===action)){
+      const result=await handleSellerAction(payload,(name,args)=>call("/rest/v1/rpc/"+name,token,args));
+      return json(result.body,result.status);
+    }
     if(action==="reference_get"){
       if(!only(payload,["action","expectedUserId","id"])||(payload.id!==null&&!id(payload.id)))return fail("invalid_request",400);
       const result=await call("/rest/v1/rpc/fitmatch_get_personal_reference",token,{p_id:payload.id});

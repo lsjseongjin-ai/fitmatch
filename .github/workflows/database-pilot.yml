@@ -13,6 +13,8 @@ on:
       - 'scripts/verify-server-ui.mjs'
       - 'scripts/verify-consumer-journey.mjs'
       - 'app/my-fit/**'
+      - 'app/seller/**'
+      - 'lib/database/seller-*.ts'
       - 'app/server-recommendations/**'
       - 'app/fit-search/**'
       - 'app/fit-search-client.tsx'

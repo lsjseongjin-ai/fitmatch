@@ -171,3 +171,10 @@ node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-
 - 로컬 검증: Node 271개, 타입·린트·배포 빌드 통과. 네이티브 PostgreSQL 11개(신규 동시 기준 설정 포함), 기존 실제 DB HTTP/Chromium 회귀 10개 통과. 신규 pgTAP 15개와 실제 Supabase 계정↔다른 브라우저의 추천 검사는 CI에서 실행하도록 추가했다(결과 확인 전).
 
 - v14.2 GitHub Actions [최종 검증](https://github.com/lsjseongjin-ai/fitmatch/actions/runs/50753379400): 코드 `3d55c92`에서 두 작업 모두 성공. 정식 Supabase pgTAP 6개 파일 127개 단언, 실제 Auth/비공개 API 경계, 개인 실측 동의·타 계정 격리·삭제 연동, 독립 모바일 브라우저의 동일 계정 기준 실측 복원 및 FIT SEARCH/SIZE CHECK 모두 27사이즈·96점과 실측만 전송하는 요청을 확인했다. 기존 네이티브 PostgreSQL 11개·Node 271개·타입·린트·빌드·HTTP/Chromium 10개도 CI 통과. 실제 운영 환경·모바일 기기 및 실상품은 미검증이다.
+
+## v15.1 판매자 센터 (개발 계정만)
+
+- `/seller/center`는 기존 `/api/account`의 로컬 계정 세션·Origin·expectedUserId 가드를 재사용한다. 조직 선택과 판매자 ID는 멤버십 RPC에서 읽는다. 소유자/편집자의 상품 직접 입력 및 CSV는 동일한 파서를 사용해 전체 실측을 미리 보여 주고 확인 후 제출한다. 서버에서도 CSV를 다시 검증한다. 128KB 초과 파일은 배치를 나누어야 한다.
+- `public.fitmatch_list_seller_organizations`, `fitmatch_list_seller_drafts`, `fitmatch_get_seller_draft`, `fitmatch_submit_seller_draft`는 security invoker로 개인 JWT의 기존 RLS와 멤버십을 적용한다. 제출은 기존 `fitmatch.submit_seller_feed_draft`에 위임한다. 조직 간 읽기/쓰기와 조회 전용 쓰기를 거부하고, 같은 배치는 기존 영수증을 반환하며 다른 데이터는 새 배치로 보존한다. 서비스 역할 키는 사용하지 않는다.
+- 조직과 멤버십 및 피드 키는 개발용 DB 운영자가 배정한다. 판매자 자가 가입으로 조직 권한이 생성되지 않는다. 초안이 즉시 공개되지는 않으며 보관한 초안을 직접 수정·삭제하거나 승인/공개하는 화면은 아직 없다. 검토 승인 단계는 별도 트랜잭션으로 구현할 예정이다.
+- 검증: 기존 자동 테스트에 6개 추가(277개), SQL에 20개 추가(147개, 로컬 PGlite shim). 실제 Chromium 모바일 화면에서는 합성 Supabase HTTP로 end-to-end 등록·복원·오류 경로를 확인했다. `scripts/verify-account-pilot.mjs`에는 실제 일회용 Supabase로 조직 소유자·조회 전용·타 조직 API 접근 및 공개 추천 격리, 편집자 모바일 직접 등록과 복원의 테스트를 추가했다. 정식 Supabase CI 결과는 별도로 기록한다.

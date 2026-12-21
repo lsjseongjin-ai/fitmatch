@@ -108,6 +108,37 @@ try {
   assert.equal((await referenceGet(a)).data.reference,null);
   console.log("PASS actual account personal reference consent, isolation and deletion cascade");
   assert.equal((await list(a)).data.items.length,0);
+  // Seller center uses the same verified account and organization-scoped RPCs.
+  const viewer=await login(), organizationId=randomUUID(), sellerKey="seller-"+randomUUID();
+  const sellerAdmin=new pg.Client({connectionString:dbUrl.href});
+  try{
+    await sellerAdmin.connect();
+    await sellerAdmin.query("insert into fitmatch.seller_organizations(id,name,feed_key) values($1,'Synthetic seller', $2)",[organizationId,sellerKey]);
+    await sellerAdmin.query("insert into fitmatch.seller_memberships(organization_id,user_id,role) values($1,$2,'owner'),($1,$3,'viewer')",[organizationId,a.id,viewer.id]);
+  }finally{await sellerAdmin.end();}
+  const sellerCsv="seller_id,product_id,brand,product_name,audience,pants_type,size,price_krw,waist_cm,hip_cm,thigh_cm,rise_cm,hem_cm,length_cm\n"+sellerKey+",test-jeans,Fixture,Seller draft denim,women,denim,27,59000,35,46,29,29,21,99";
+  const sellerSubmit=(account,confirmed=true,expected=200)=>post({action:"seller_submit",expectedUserId:account.id,organizationId,feedKey:sellerKey,csv:sellerCsv,confirmed},account.cookie,origin,expected);
+  const orgs=await post({action:"seller_organizations",expectedUserId:a.id,offset:0},a.cookie);
+  assert.equal(orgs.data.organizations[0].organization_id,organizationId);
+  assert.equal(orgs.data.organizations[0].role,"owner");
+  await sellerSubmit(a,false,400);
+  const draftReceipt=(await sellerSubmit(a)).data.receipt;
+  assert.equal(draftReceipt.result,"inserted");
+  assert.deepEqual((await sellerSubmit(a)).data.receipt,{...draftReceipt,result:"unchanged"});
+  await sellerSubmit(viewer,true,403);
+  await sellerSubmit(b,true,403);
+  const sellerList=account=>post({action:"seller_list",expectedUserId:account.id,organizationId,offset:0},account.cookie,origin,account.id===b.id?403:200);
+  assert.equal((await sellerList(viewer)).data.drafts[0].draft_id,draftReceipt.draft_id);
+  await sellerList(b);
+  const sellerGet=(account,expected)=>post({action:"seller_get",expectedUserId:account.id,organizationId,draftId:draftReceipt.draft_id},account.cookie,origin,expected);
+  assert.equal((await sellerGet(viewer,200)).data.draft.products[0].sizes[0].measurements.waist,35);
+  await sellerGet(b,403);
+  const sellerVerify=new pg.Client({connectionString:dbUrl.href});
+  try{
+    await sellerVerify.connect();
+    assert.equal((await sellerVerify.query("select count(*)::int as n from fitmatch.recommendation_rows where model_name='Seller draft denim'")).rows[0].n,0);
+  }finally{await sellerVerify.end();}
+  console.log("PASS actual seller RPCs: owner consent, idempotency, viewer read-only, outsider isolation and draft not published");
   const signout=await post({action:"logout"},a.cookie);
   assert.match(signout.cookie,/Max-Age=0/);
   const anon=await fetch(api.origin+"/rest/v1/rpc/fitmatch_list_wardrobe",{method:"POST",headers:{apikey:key,"Content-Type":"application/json"},body:JSON.stringify({p_offset:0})});
@@ -191,6 +222,33 @@ try {
     assert.equal(await check.locator(".sc-size").textContent(),"27");
     assert.equal(await check.locator(".sc-score").textContent(),"96점");
     assert.deepEqual(payloads.at(-1),{mode:"size_check",variantId:variant,measurementsCm:cm});
+    // Add this synthetic account to the test organization and exercise direct registration.
+    const addBrowserSeller=new pg.Client({connectionString:dbUrl.href});
+    try{
+      await addBrowserSeller.connect();
+      const found=await addBrowserSeller.query("select id from auth.users where email=$1",[cred.email]);
+      assert.equal(found.rows.length,1);
+      await addBrowserSeller.query("insert into fitmatch.seller_memberships(organization_id,user_id,role) values($1,$2,'editor')",[organizationId,found.rows[0].id]);
+    }finally{await addBrowserSeller.end();}
+    await device.goto(origin+"/seller/center",{waitUntil:"networkidle"});
+    await device.getByLabel("판매 조직").selectOption(organizationId);
+    await device.getByLabel("상품 ID").fill("manual-01");
+    await device.getByLabel("브랜드",{exact:true}).fill("Fixture");
+    await device.getByLabel("상품명",{exact:true}).fill("Manual test denim");
+    await device.getByLabel("사이즈",{exact:true}).fill("27");
+    await device.getByLabel("가격 (원)").fill("59000");
+    for(const [k,v] of Object.entries(cm))await device.getByLabel(labels[k]+" (cm)").fill(String(v));
+    await device.getByRole("button",{name:"실측 미리보기"}).click();
+    assert.equal(await device.getByRole("button",{name:"비공개 초안 저장"}).isDisabled(),true);
+    await device.getByRole("checkbox",{name:/비공개 초안으로 저장/}).check();
+    await device.getByRole("button",{name:"비공개 초안 저장"}).click();
+    await device.getByText(/비공개 초안을 저장했습니다/).waitFor();
+    await device.reload({waitUntil:"networkidle"});
+    await device.getByLabel("판매 조직").selectOption(organizationId);
+    await device.getByRole("button",{name:"실측 확인"}).first().click();
+    await device.getByText("Fixture · Manual test denim",{exact:true}).waitFor();
+    assert.equal(await device.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth),false);
+    console.log("PASS actual Supabase + mobile Chromium seller direct registration, consent, private draft restore");
     await device.close();
     console.log("PASS separate mobile browser account reference restored and both actual DB recommendation results match 27/96, measurements-only payload");
     await page.getByRole("button",{name:"로그아웃"}).click();

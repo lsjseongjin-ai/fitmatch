@@ -1,6 +1,7 @@
 import type {AccountUser,AccountItem} from "./account-pilot";
 import {parsePersonalReference,type PersonalReference} from "./account-reference";
-export type AccountReply={ok:boolean;reason?:string;user?:AccountUser;items?:AccountItem[];hasMore?:boolean;rows?:{legacy_key:string;legacy_id:string;result:string}[];deleted?:boolean;reference?:PersonalReference|null;saved?:boolean;changed?:boolean};
+import type { SellerReply } from "./seller-center";
+export type AccountReply=SellerReply & {ok:boolean;reason?:string;user?:AccountUser;items?:AccountItem[];hasMore?:boolean;rows?:{legacy_key:string;legacy_id:string;result:string}[];deleted?:boolean;reference?:PersonalReference|null;saved?:boolean;changed?:boolean};
 export async function requestAccount(payload:object,signal?:AbortSignal):Promise<AccountReply>{
   try{
     const response=await fetch("/api/account",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal});
