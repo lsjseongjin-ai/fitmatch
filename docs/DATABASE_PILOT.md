@@ -194,3 +194,4 @@ node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-
 
 ## v16 소비자 기본 경로
 `/fit-search`, `/size-check`를 승인 상품 기본 경로로 승격. 기존 `/server` 주소는 쿼리 보존 리다이렉트, 로컬 화면은 명확한 `/demo` 경로로 이동했다. 추천 API와 DB 계약은 변경하지 않았다. 검색→특정 상품 비교는 정확한 실측·표시 단위를 탭 메모리의 유효기간 60초인 일회성 상품별 인계로 전달하되 사용자 확인 후에만 요청한다. 브라우저 저장소·URL에는 실측을 추가 기록하지 않는다. 미설정 서버는 안전 실패하고 합성 상품을 자동 대체하지 않는다.
+- v16 [최종 CI](https://github.com/lsjseongjin-ai/fitmatch/actions/runs/50796632389): 코드 `d0caa94` 두 작업 성공. Node 285개, 정식 Supabase pgTAP 196개, 타입/린트/빌드, 네이티브 PG 동시성, 모바일 소비자 경로·호환 리다이렉트·동일 상품 재비교 및 계정 기준 실측 인계, 실제 판매자 운영 회귀 모두 통과. 첫 CI에서는 새 로컬 옷장 제목과 구매 사이즈 필드의 테스트 선택자가 중복되어 exact 선택자로 수정했다. 기존 27사이즈·96점 유지.
