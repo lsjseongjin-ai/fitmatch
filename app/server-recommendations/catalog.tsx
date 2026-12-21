@@ -47,7 +47,7 @@ function CatalogBody({variantId,embedded,example}:{variantId?:string;embedded:bo
         <input id="server-query" className="sc-search-input" value={query} onChange={event=>{setQuery(event.target.value);setSubmitted(null);setChosen("");}} required placeholder="상품명 입력"/>
         <button className="sc-search-button">검색</button>
       </form>
-      <p className="sc-search-note">승인된 서버 카탈로그만 검색합니다. 외부 URL을 실시간 조회하지 않습니다.</p>
+      <p className="sc-search-note">승인된 상품만 검색합니다. 외부 URL을 실시간 조회하지 않습니다.</p>
       {!variants.length&&<p className="sc-empty" role="status">현재 비교 가능한 게시 상품이 없습니다.</p>}
       {submitted!==null&&<div className="sc-matches" aria-live="polite">
         <h2 className="sc-match-heading">검색 결과 {matches?.length??0}개</h2>
@@ -58,7 +58,7 @@ function CatalogBody({variantId,embedded,example}:{variantId?:string;embedded:bo
         </button>)}
       </div>}
     </section>}
-    {variantId&&<Link className="sr-mode-link" href="/size-check/server">다른 서버 상품 찾기</Link>}
+    {variantId&&<Link className="sr-mode-link" href="/size-check">다른 상품 찾기</Link>}
     {selected&&<><div className="sc-check-panel"><ServerComparison key={selected.variantId} variant={selected} example={example}/></div><WidgetPreview key={selected.variantId} variant={selected}/></>}
   </>;
 }

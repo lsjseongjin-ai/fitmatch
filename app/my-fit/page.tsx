@@ -126,17 +126,17 @@ export default function MyFitPage() {
       <div className="mx-auto max-w-3xl space-y-6 px-6 py-10 md:py-14">
         <div>
           <h1 className="text-4xl font-bold tracking-tight">MY FIT</h1>
-          <p className="mt-3 text-gray-600">잘 입는 옷을 구매한 사이즈와 함께 기록하세요.</p>
-          <p className="mt-1 text-sm text-gray-600">목록은 이 브라우저에 저장됩니다.</p>
+          <p className="mt-3 text-gray-600">잘 맞는 옷의 실측을 기준으로 설정하고 새 상품을 비교하세요.</p>
+          <p className="mt-1 text-sm text-gray-600">계정 옷장과 이 브라우저의 기록은 별도로 관리됩니다.</p>
           <Link href="/my-fit/account" className="mt-4 mr-2 inline-block rounded-lg border border-black px-4 py-2 text-sm font-semibold">계정 옷장</Link>
           <Link href="/my-fit/profile" className="mt-4 inline-block rounded-lg border border-black px-4 py-2 text-sm font-semibold">내 핏 프로필 관리</Link>
-          <Link href="/my-fit/import" className="ml-2 mt-4 inline-block rounded-lg bg-black px-4 py-2 text-sm font-semibold text-white">상품명 · URL · 사진 등록</Link>
-          <Link href="/fit-search/server" className="ml-2 mt-4 inline-block rounded-lg border border-black px-4 py-2 text-sm font-semibold">서버 맞춤 상품 검색</Link>
+          <Link href="/my-fit/import" className="ml-2 mt-4 inline-block rounded-lg bg-black px-4 py-2 text-sm font-semibold text-white">기준 옷 실측 등록</Link>
+          <Link href="/fit-search" className="ml-2 mt-4 inline-block rounded-lg border border-black px-4 py-2 text-sm font-semibold">맞춤 상품 검색</Link>
           <Link href="/my-fit/feedback" className="ml-2 mt-4 inline-block rounded-lg border border-black px-4 py-2 text-sm font-semibold">착용 기록</Link>
         </div>
 
         <section aria-labelledby="my-fit-register" className="rounded-2xl border border-gray-200 bg-white p-6 md:p-8">
-          <h2 id="my-fit-register" className="text-2xl font-bold">옷 등록하기</h2>
+          <h2 id="my-fit-register" className="text-2xl font-bold">구매 사이즈 기록 (로컬)</h2>
           <form onSubmit={handleSearch} className="mt-5">
             <label htmlFor="my-fit-query" className="mb-2 block text-sm font-semibold">
               브랜드·상품명 또는 상품 URL
@@ -241,7 +241,7 @@ export default function MyFitPage() {
         </section>
 
         <section aria-labelledby="my-fit-wardrobe" className="rounded-2xl border border-gray-200 bg-white p-6 md:p-8">
-          <h2 id="my-fit-wardrobe" className="text-2xl font-bold">내 옷장</h2>
+          <h2 id="my-fit-wardrobe" className="text-2xl font-bold">이 브라우저의 옷장 기록</h2>
           {snapshot.status === "loading" && <p role="status" className="mt-3 text-sm text-gray-600">옷장을 불러오는 중입니다.</p>}
           {snapshot.status === "ready" && snapshot.entries.length === 0 && (
             <p className="mt-3 text-sm text-gray-600">등록한 옷이 없습니다.</p>
@@ -256,7 +256,7 @@ export default function MyFitPage() {
                   </p>
                   <p className="mt-1 text-sm text-gray-600">
                     {entry.selection ? "사용자가 선택함 · 합성 상품" : "상품 미확정"} · {wardrobeSample(entry)
-                      ? "홈에서 기준 바지로 선택해 예시 실측을 비교할 수 있습니다."
+                      ? "추천 화면에서 예시 실측으로 선택할 수 있습니다."
                       : "실측 미확보"}
                   </p>
                 </li>

@@ -50,7 +50,7 @@ export async function verifyConsumerJourney({browser,baseUrl}) {
     const stored=await page.evaluate(()=>JSON.parse(localStorage.getItem("fitmatch-my-fit:v1")));
     assert.equal(stored.entries.length,1);
     await capture(page,"FITMATCH-02-wardrobe",true);
-    await navigate(page,"서버 맞춤 상품 검색","/fit-search/server");
+    await navigate(page,"맞춤 상품 검색","/fit-search");
     const region=page.getByRole("region",{name:"서버 맞춤 상품 검색"});
     await region.getByRole("button",{name:"MY FIT 옷장에서 선택"}).click();
     await region.getByText(/비교 기준:.*데일리 팬츠 28.*예시 실측/).waitFor();
@@ -76,13 +76,36 @@ export async function verifyConsumerJourney({browser,baseUrl}) {
     assert.deepEqual(await score(page),baseline);
     await capture(page,"FITMATCH-03-fit-search",true);
     await page.getByRole("link",{name:"이 상품 사이즈별 비교"}).click();
-    await page.waitForURL("**/size-check/server?variant=*");
+    await page.waitForURL("**/size-check?variant=*");
     await page.waitForLoadState("networkidle");
     const check=page.getByRole("region",{name:"서버 사이즈 비교"});
-    await check.getByRole("button",{name:"MY FIT 옷장에서 선택"}).click();
+    await check.getByText("이전 검색의 기준 실측을 가져왔습니다.",{exact:false}).waitFor();
+    assert.equal(await check.getByLabel("허리 단면 (cm)").inputValue(),"35");
     await check.getByRole("button",{name:"사이즈 비교",exact:true}).click();
     assert.deepEqual(await score(page),baseline);
+    assert.deepEqual(Object.keys(requests.at(-1)).sort(),["measurementsCm","mode","variantId"]);
+    assert.deepEqual(requests.at(-1).measurementsCm,requests[0].measurementsCm);
+    assert.equal(new URL(page.url()).searchParams.size,1);
+    assert.equal(await page.evaluate(()=>sessionStorage.length),0);
     await capture(page,"FITMATCH-04-size-check",true);
+    // Return to the cached search route, edit, and open the same product.
+    // The new snapshot must replace the old selected reference and result.
+    await page.locator("header:visible").getByRole("link",{name:"맞춤 상품 검색",exact:true}).click();
+    await page.waitForURL("**/fit-search");
+    await region.getByLabel("허리 단면 (cm)").fill("36");
+    await region.getByRole("button",{name:"맞춤 상품 찾기",exact:true}).click();
+    await region.locator(".sc-score:visible").waitFor();
+    const edited=requests.at(-1).measurementsCm;
+    assert.equal(edited.waist,36);
+    await region.getByRole("link",{name:"이 상품 사이즈별 비교"}).click();
+    await page.waitForURL("**/size-check?variant=*");
+    await check.getByText("이전 검색의 기준 실측을 가져왔습니다.",{exact:false}).waitFor();
+    assert.equal(await check.getByLabel("허리 단면 (cm)").inputValue(),"36");
+    assert.equal(await check.locator(".sc-score:visible").count(),0);
+    await check.getByRole("button",{name:"사이즈 비교",exact:true}).click();
+    await check.locator(".sc-score:visible").waitFor();
+    assert.deepEqual(requests.at(-1).measurementsCm,edited);
+    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem("fitmatch-my-fit:v1")).entries.length),1);
     assert.deepEqual(errors,[]);
     console.log("PASS home → MY FIT saved and restored → server search → size check, single reference, unit invariance, request minimization and retry");
   } finally {await page.close();}
@@ -115,7 +138,7 @@ export async function verifyConsumerJourney({browser,baseUrl}) {
     await intake.getByRole("button",{name:"검색 기준으로 사용"}).click();
     await intake.getByRole("status").filter({hasText:"기준으로 선택했습니다"}).waitFor();
     await capture(intake,"FITMATCH-05-confirmed-reference",true);
-    await navigate(intake,"서버 맞춤 상품 검색 →","/fit-search/server");
+    await navigate(intake,"맞춤 상품 검색 →","/fit-search");
     await intake.getByRole("button",{name:"저장된 핏 불러오기"}).click();
     await intake.getByText(/비교 기준: 저장된 핏 프로필/).waitFor();
     await intake.getByRole("button",{name:"맞춤 상품 찾기",exact:true}).click();

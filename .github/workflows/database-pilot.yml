@@ -21,6 +21,8 @@ on:
       - 'app/size-check/**'
       - 'app/embed/**'
       - 'app/page.tsx'
+      - 'app/demo/**'
+      - 'next.config.ts'
       - 'app/api/recommendations/**'
       - 'lib/database/recommendation-*.ts'
       - 'package.json'

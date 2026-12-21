@@ -202,7 +202,7 @@ try {
     await device.getByRole("button",{name:"로그인",exact:true}).click();
     await device.getByText(cred.email,{exact:true}).waitFor();
     await device.getByRole("link",{name:"맞춤 상품 찾기",exact:true}).click();
-    await device.waitForURL("**/fit-search/server");
+    await device.waitForURL("**/fit-search");
     const payloads=[];
     device.on("request",req=>{if(req.url().endsWith("/api/recommendations")&&req.method()==="POST")payloads.push(req.postDataJSON());});
     await device.getByRole("button",{name:"계정 기준 옷 불러오기",exact:true}).click();
@@ -213,9 +213,9 @@ try {
     assert.equal(await device.locator(".sc-score:visible").textContent(),"96점");
     assert.deepEqual(payloads[0],{mode:"search",measurementsCm:cm});
     await device.getByRole("link",{name:"이 상품 사이즈별 비교"}).click();
-    await device.waitForURL("**/size-check/server?variant=*");
+    await device.waitForURL("**/size-check?variant=*");
     const check=device.getByRole("region",{name:"서버 사이즈 비교"});
-    await check.getByRole("button",{name:"계정 기준 옷 불러오기",exact:true}).click();
+    await check.getByText("이전 검색의 기준 실측을 가져왔습니다.",{exact:false}).waitFor();
     await check.getByText(/비교 기준: 계정의 개인 확인 실측/).waitFor();
     await check.getByRole("button",{name:"사이즈 비교",exact:true}).click();
     await check.locator(".sc-score").waitFor();

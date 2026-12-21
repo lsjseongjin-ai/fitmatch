@@ -27,10 +27,13 @@ export async function verifyServerUi({baseUrl,variantId,browserDirectory,phase="
       return scope.locator(".sc-table-row").allTextContents();
     };
     if(phase==="approved"){
-      await open("/fit-search/server");
+      await open("/");
+      assert.equal(await page.locator("header").getByRole("link",{name:"맞춤 상품 검색",exact:true}).getAttribute("href"),"/fit-search");
+      await page.locator("header").getByRole("link",{name:"맞춤 상품 검색",exact:true}).click();
+      await page.waitForURL("**/fit-search");
       const searched=await verify(page,"맞춤 상품 찾기");
       await page.getByRole("link",{name:"이 상품 사이즈별 비교"}).click();
-      await page.waitForURL("**/size-check/server?variant=*");
+      await page.waitForURL("**/size-check?variant=*");
       await page.waitForLoadState("networkidle");
       const checked=await verify(page.getByRole("region",{name:"서버 사이즈 비교"}),"사이즈 비교");
       assert.deepEqual(checked,searched);
@@ -40,7 +43,22 @@ export async function verifyServerUi({baseUrl,variantId,browserDirectory,phase="
       const frame=page.frameLocator("iframe");
       assert.deepEqual(await verify(frame,"사이즈 비교"),searched);
       assert.deepEqual(await frame.locator(".sc-rank").allTextContents(),ranking);
-      await open("/size-check/server");
+      // Old links retain public variant query parameters; a hard navigation
+      // never recovers the previous private measurements from storage.
+      await open("/size-check/server?variant="+variantId);
+      assert.equal(new URL(page.url()).pathname,"/size-check");
+      assert.equal(new URL(page.url()).searchParams.get("variant"),variantId);
+      await page.getByRole("region",{name:"서버 사이즈 비교"}).waitFor();
+      assert.equal(await page.getByLabel("허리 단면 (cm)").inputValue(),"");
+      await open("/fit-search/server");
+      assert.equal(new URL(page.url()).pathname,"/fit-search");
+      await open("/demo");
+      await page.getByRole("link",{name:"맞춤 상품 검색 체험 →",exact:true}).click();
+      await page.waitForURL("**/demo/fit-search");
+      await page.getByText("예시 · 로컬 카탈로그 체험",{exact:true}).waitFor();
+      await open("/demo/size-check");
+      await page.getByRole("heading",{name:"구매 전 사이즈 확인 체험"}).waitFor();
+      await open("/size-check");
       await page.getByLabel("브랜드·상품명 또는 등록된 상품 URL").fill("https://example.invalid/denim");
       await page.getByRole("button",{name:"검색",exact:true}).click();
       assert.deepEqual(await verify(page,"사이즈 비교"),searched);
@@ -60,14 +78,14 @@ export async function verifyServerUi({baseUrl,variantId,browserDirectory,phase="
       await page.locator(".sc-score").waitFor();
       assert.equal(await page.locator(".sc-size").textContent(),"27");
       await verifyConsumerJourney({browser,baseUrl});
-      console.log("PASS mobile Chromium server search, selected size check, sandboxed iframe, URL match and manual recovery");
+      console.log("PASS mobile Chromium canonical navigation, compatibility redirects, explicit demo routes, server search, selected size check, sandboxed iframe, URL match and manual recovery");
     } else if(phase==="revoked"){
       await open("/embed?data=server&variant="+variantId);
       await page.getByRole("alert").filter({hasText:"현재 비교 가능한 게시 상품이 없습니다"}).waitFor();
       assert.equal(await page.locator(".sc-size").count(),0);
       console.log("PASS mobile Chromium revoked server widget shows no fallback");
     }else{
-      await open("/size-check/server");
+      await open("/size-check");
       await page.getByRole("alert").filter({hasText:"서버 카탈로그에 연결할 수 없습니다"}).waitFor();
       console.log("PASS mobile Chromium unconfigured catalog shows outage");
     }

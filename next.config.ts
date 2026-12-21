@@ -5,6 +5,13 @@ const nextConfig: NextConfig = {
   experimental: {
     agentFeedback: true,
   },
+  // Preserve old server links, including public variant query parameters.
+  async redirects(){
+    return [
+      {source:"/fit-search/server",destination:"/fit-search",permanent:false},
+      {source:"/size-check/server",destination:"/size-check",permanent:false},
+    ];
+  },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

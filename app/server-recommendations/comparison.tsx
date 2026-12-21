@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { loadActiveAccountReference } from "../../lib/database/account-client";
 import { personalReferenceInputs } from "../../lib/database/account-reference";
+import { comparisonHandoff } from "../../lib/database/recommendation-handoff";
 import { demoInputs } from "../../lib/embed/demo";
 import { confirmedReferences, wardrobeReferences, type FitChoice } from "../../lib/embed/references";
 import { fitReferencesKey } from "../../lib/fit-intake/references";
@@ -34,6 +35,7 @@ export default function ServerComparison({ variant, standalone = true, example =
   const [inputs,setInputs] = useState<SearchInputs>(example ? demoInputs : {});
   const [source,setSource] = useState(example ? exampleLabel : "");
   const [unit,setUnit] = useState<SearchUnit>("cm");
+  const [handoffApplied,setHandoffApplied] = useState(false);
   const [references,setReferences] = useState<FitChoice[] | null>(null);
   const [referenceNote,setReferenceNote] = useState("");
   const [result,setResult] = useState<ResultState>({status:"idle"});
@@ -42,10 +44,28 @@ export default function ServerComparison({ variant, standalone = true, example =
   const accountPending = useRef<AbortController | null>(null);
 
   useEffect(() => () => {pending.current?.abort();accountPending.current?.abort();}, []);
+  // Cache Components may reconnect a hidden route. Read on each effect
+  // connection so a later search replaces the earlier reference.
+  const destinationId=variant?.variantId;
+  useEffect(()=>{
+    if(!standalone||!destinationId)return;
+    const handoff=comparisonHandoff.peek(destinationId);
+    if(!handoff)return;
+    let active=true;
+    queueMicrotask(()=>{
+      if(!active||comparisonHandoff.peek(destinationId)!==handoff)return;
+      comparisonHandoff.clear(handoff);
+      pending.current?.abort();pending.current=null;
+      accountPending.current?.abort();accountPending.current=null;
+      setInputs(handoff.inputs);setSource(handoff.source);setUnit(handoff.unit);
+      setReferences(null);setReferenceNote("");setResult({status:"idle"});setSelected(0);setHandoffApplied(true);
+    });
+    return()=>{active=false;};
+  },[standalone,destinationId]);
   function cancelAccount(){accountPending.current?.abort();accountPending.current=null;}
   function invalidate() {
     cancelAccount();pending.current?.abort(); pending.current=null;
-    setResult({status:"idle"}); setSelected(0);
+    comparisonHandoff.clear();setHandoffApplied(false);setResult({status:"idle"}); setSelected(0);
   }
   function setReference(next: SearchInputs,label:string) {
     invalidate();setInputs(next);setSource(label);setReferenceNote("");
@@ -113,6 +133,8 @@ export default function ServerComparison({ variant, standalone = true, example =
       {variant && <p className="sc-product">{variant.brand} · {variant.name}{variant.color ? " · " + variant.color : ""}{variant.season ? " · " + variant.season : ""}</p>}
     </header>
     <p className="sc-prompt">잘 맞는 내 바지를 기준으로 선택하세요.</p>
+    {standalone&&<Link className="sc-block-link" href="/my-fit/import">기준 옷 등록하기</Link>}
+    {handoffApplied&&<p className="sc-message" role="status">이전 검색의 기준 실측을 가져왔습니다. 그대로 비교하거나 수정할 수 있습니다.</p>}
     <div className="sc-choices">
       <button type="button" className="sc-button" onClick={loadWardrobe}>MY FIT 옷장에서 선택</button>
       <button type="button" className="sc-button" onClick={loadProfile}>저장된 핏 불러오기</button>
@@ -176,13 +198,13 @@ export default function ServerComparison({ variant, standalone = true, example =
         </table></div>
         {variant&&<><h3 className="sc-rank-heading">사이즈별 유사도</h3><ul className="sc-ranking">{matches.map((match,index)=><li key={match.product.sizeId} className="sc-rank"><span>{match.product.sizeLabel}{index===0?" · 추천":""}</span><span>{match.score}점</span></li>)}</ul></>}
         <div className="sc-result-links">
-          {!variant&&<Link className="sc-link" href={"/size-check/server?variant="+encodeURIComponent(best.product.variantId)}>이 상품 사이즈별 비교</Link>}
+          {!variant&&<Link className="sc-link" href={"/size-check?variant="+encodeURIComponent(best.product.variantId)} onNavigate={()=>comparisonHandoff.stage(best.product.variantId,result.inputs,result.source,unit)}>이 상품 사이즈별 비교</Link>}
           {best.product.priceKrw!==undefined&&<p className="text-sm">판매자 등록 가격 {best.product.priceKrw.toLocaleString("ko-KR")}원 · {best.product.stockStatus==="in_stock"?"판매자 재고 있음 표시":"재고 확인 필요"}</p>}
           <a className="sc-link" href={best.product.productUrl} target="_blank" rel="noopener noreferrer">상품 정보 ↗</a>
           <button className="sc-link" type="button" onClick={reset}>다시 비교</button>
         </div>
       </div>}
     </div>
-    <p className="sc-disclaimer">실측 유사도이며 실제 착용 적합성을 보장하지 않습니다. 가격·재고·판매 여부는 서버 카탈로그에서 제공하지 않습니다.</p>
+    <p className="sc-disclaimer">실측 유사도이며 실제 착용 적합성을 보장하지 않습니다. 표시된 가격·재고는 판매자 등록 정보이며 실시간 구매 가능 여부는 구매처에서 확인해 주세요.</p>
   </section>;
 }
