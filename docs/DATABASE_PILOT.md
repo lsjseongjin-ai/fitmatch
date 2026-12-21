@@ -73,3 +73,28 @@ node scripts/verify-db-pilot.mjs /tmp/fitmatch-db-check/node_modules/@electric-s
 ```
 
 - 다음 단계: 실제 비운영 Supabase에서 정식 SQL 테스트와 별도 세션 격리·동시성 검증을 먼저 수행하고, 승인 실측 게시/조회·위젯 연결을 구현한다. 실제 외부 출처는 승인 전 활성화하지 않는다. 기존 localStorage 및 main 유지.
+
+## v12.6 실제 PostgreSQL 다중 세션 및 Supabase 검증 준비 (2026-12-21)
+
+- 제품 의존성과 운영 DB를 건드리지 않고 embedded-postgres 17.12.0-beta.19를 별도 임시 디렉터리에 설치했다. 네이티브 PostgreSQL 17.12를 loopback 임의 포트/새 임시 데이터 디렉터리/임의 암호로 실행, 마이그레이션 4개를 모두 적용했다. 종료 시 서버와 임시 데이터가 삭제된다. Auth는 합성 사용자·역할·claim 함수이며 실제 GoTrue가 아니다.
+- [동시성 스크립트](../scripts/verify-db-concurrency.mjs)는 서로 다른 세션 PID와 실제 `pg_stat_activity.wait_event_type='Lock'`을 확인한다. 다음 6개 시나리오를 통과했다.
+  1. 동일 사용자의 동시 이관 재시도는 기존 ID를 반환하고, 다른 사용자는 별도 의류를 저장/조회하며 상대 ID 삭제가 차단된다.
+  2. 동일 이관 키의 다른 내용이 경쟁해도 원래 의류는 유지된다.
+  3. 선행 요청 롤백 후 대기 중인 재시도는 정상 삽입된다.
+  4. 두 판매 조직 멤버가 동일 피드를 동시에 제출해도 비공개 초안 한 건만 남고 공개 레코드는 생기지 않는다.
+  5. 제출과 멤버 권한 하향이 경합할 때 하향 커밋 후 대기 중인 제출은 거절된다.
+  6. 승인 피드 키 철회가 먼저 커밋되면 대기 중인 제출은 거절된다.
+- 전체 Node 테스트 248개·타입·린트·배포 빌드를 다시 통과했다. 기존 SQL/추천 수식과 localStorage 경로는 변경하지 않았다.
+
+네이티브 검증 재실행(제품 의존성 불변):
+
+```sh
+npm install --prefix /tmp/fitmatch-pg --no-save --no-audit --no-fund embedded-postgres@17.12.0-beta.19
+node scripts/verify-db-concurrency.mjs /tmp/fitmatch-pg/node_modules/embedded-postgres/dist/index.js
+```
+
+- [로컬 Supabase 설정](../supabase/config.toml)은 CLI 2.122.1, PostgreSQL 17, 외부 노출 대상에서 fitmatch 스키마 제외, seed 비활성화 및 합성 사용자 전용 이메일 가입을 설정했다. CLI 설치와 설정 파싱 후 `supabase start` 시도는 Docker/Podman이 없어서 중단됐다. 실제 운영 계정이나 원격 프로젝트에 연결하지 않았다.
+- [GitHub Actions](../.github/workflows/database-pilot.yml)는 PR 변경 시 독립 Ubuntu 환경에서 정식 pgTAP SQL 테스트와 [실제 로컬 Auth 검증 스크립트](../scripts/verify-supabase-auth.mjs)를 실행하도록 구성했다. Auth 검증은 임의 합성 계정 두 개의 가입·로그인·사용자 조회, 무효 토큰 거절 및 인증/익명 Data API의 fitmatch 스키마 접근 차단을 확인하도록 작성했다. 네이티브 동시성 검증도 별도 작업에서 반복한다. 운영 연동/배포 명령과 원격 키를 사용하지 않는다. 워크플로 런타임 결과가 확인되기 전 정식 Supabase 검증 통과로 보지 않는다.
+- 실환경 인수 조건: 실제 Supabase CLI local start, 정식 pgTAP 63개와 Auth 검증을 모두 통과해야 한다. 이후 신뢰 서버용 조회·게시 연결을 진행한다. 임시 로컬 테스트 계정은 스택 전체 폐기 시 제거한다.
+
+공식 실행 참고: [Supabase 로컬 테스트](https://supabase.com/docs/guides/local-development/cli/testing-and-linting), [CI 데이터베이스 테스트](https://supabase.com/docs/guides/deployment/ci/testing).

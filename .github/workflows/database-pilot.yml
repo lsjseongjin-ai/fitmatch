@@ -1,0 +1,48 @@
+name: Database pilot checks
+
+on:
+  pull_request:
+    paths:
+      - 'supabase/**'
+      - 'scripts/verify-db-concurrency.mjs'
+      - 'scripts/verify-supabase-auth.mjs'
+      - '.github/workflows/database-pilot.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  supabase-local:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: supabase/setup-cli@v1
+        with:
+          version: '2.122.1'
+      - name: Start disposable Supabase stack
+        run: supabase start
+      - name: Run real pgTAP tests
+        run: supabase test db --local
+      - name: Verify native Auth and private API boundary
+        run: node scripts/verify-supabase-auth.mjs
+      - name: Stop disposable stack
+        if: always()
+        run: supabase stop --no-backup
+
+  postgres-concurrency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install isolated PostgreSQL test runtime
+        run: npm install --prefix "${RUNNER_TEMP}/fitmatch-pg" --no-save --no-audit --no-fund embedded-postgres@17.12.0-beta.19
+      - name: Verify concurrent transactions
+        run: node scripts/verify-db-concurrency.mjs "${RUNNER_TEMP}/fitmatch-pg/node_modules/embedded-postgres/dist/index.js"
