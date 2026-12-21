@@ -190,3 +190,4 @@ node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-
 - 판매자 등록 가격과 재고는 실시간 쇼핑몰 연동이나 구매 가능 보장이 아니다. 재고 미확인도 추천하되 결과에 확인 필요를 표시한다. 합성 파일럿이며 실제 제휴 데이터 연결, 권한 철회 정책, 영구 상품 삭제 및 운영 HTTPS 인증은 별도 과제다.
 - 자동 검증에 stale revision, 조회 전용 쓰기 차단, 셀프 차단 방지, 독립 플래그, 가격 반영, 품절 필터, 개정 뒤 offer 유지·삭제 및 API·실제 브라우저 경로를 추가했다.
 - 로컬 검증: Node 283개, SQL PGlite assertion shim 196개, 타입·린트·배포 빌드 통과. 합성 RPC를 연결한 실제 모바일 Chromium에서 가격/재고, 중단/재개, 관리자 차단, 조회 전용 권한, 가로 넘침 없음 확인. 재고 선택의 접근성 라벨을 추가했다. 정식 PostgreSQL/Supabase CI 결과는 별도 확인한다.
+- v15.3 GitHub Actions [최종 검증](https://github.com/lsjseongjin-ai/fitmatch/actions/runs/50794265019): 코드 `d314e76`에서 두 작업 성공. 실제 일회용 Supabase 정식 pgTAP 196개, 운영 화면의 가격·품절·재입고·중단·독립 차단·해제 및 실제 추천 API 확인. 기존 개인 기준 복원과 27사이즈·96점 회귀 유지. 최초 CI의 재고 선택 접근성 이름 오류는 라벨 추가 후 재실행에서 해결되었다.
