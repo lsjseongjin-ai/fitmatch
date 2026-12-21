@@ -98,3 +98,17 @@ node scripts/verify-db-concurrency.mjs /tmp/fitmatch-pg/node_modules/embedded-po
 - 실환경 인수 조건: 실제 Supabase CLI local start, 정식 pgTAP 63개와 Auth 검증을 모두 통과해야 한다. 이후 신뢰 서버용 조회·게시 연결을 진행한다. 임시 로컬 테스트 계정은 스택 전체 폐기 시 제거한다.
 
 공식 실행 참고: [Supabase 로컬 테스트](https://supabase.com/docs/guides/local-development/cli/testing-and-linting), [CI 데이터베이스 테스트](https://supabase.com/docs/guides/deployment/ci/testing).
+
+### v12.6 최종 CI 검증 결과
+
+[GitHub Actions run 50739731557](https://github.com/lsjseongjin-ai/fitmatch/actions/runs/50739731557), 코드 커밋 `25fbe3d`에서 두 작업이 모두 성공했다. 위의 로컬 Docker 부재는 CI 실행으로 보완했다.
+
+| 검증 | 결과 |
+|---|---|
+| 정식 Supabase 로컬 스택 시작·종료 | 성공 |
+| 실제 pgTAP (foundation·seller·wardrobe) | 3개 파일, 63개 단언, PASS |
+| 실제 Auth | 서로 다른 합성 계정 가입/로그인/사용자 조회, 무효 토큰 거절 |
+| PostgREST 경계 | 익명 및 두 로그인 계정의 fitmatch 비공개 스키마 접근 거절 |
+| 네이티브 PostgreSQL 독립 연결 | 6개 동시성 시나리오 재통과 |
+
+**DB 평가 파일럿의 이번 인수 조건 통과.** 실제 운영 배포, 실제 고객 계정, 앱 세션과 SQL 호출 연동, 서버 게시/조회/UI 및 외부 출처 이용 허가는 미구현 또는 미검증이다. CI Auth 테스트는 로그인 및 비공개 API 경계를 검증하며 앱의 인증된 RPC 경로를 구현하거나 검증하지 않는다. 다음은 승인 실측 게시/조회 서버 계약과 공통 엔진 연결이다.

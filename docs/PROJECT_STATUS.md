@@ -1,6 +1,6 @@
 # FITMATCH 프로젝트 현황
 
-> 개발 브랜치 v12.6 후속 상태: v9 안정 버전은 아래 기준을 유지한다. 별도 브랜치에는 내부 조회 공통화, 승인 외부 API 전송·실측표 검토, 저장 결정·재사용 검증, Supabase 평가용 16개 테이블 및 승인 실측 추천·옷장 이관·판매자 비공개 초안 계약을 추가했다. v12.5에서 전체 Node 테스트 248개, 타입 검사, 린트, 배포 빌드 및 HTTP 경로 검사를 통과했다. 일회용 PGlite에서 마이그레이션 4개와 SQL 단언 63개를 검증했다. v12.6에서는 실제 PostgreSQL 17.12의 독립 연결로 동시성 6개 시나리오를 검증하고 로컬 Supabase 설정 및 CI 검증 절차를 추가했다. Docker 미설치로 실제 Supabase Auth·정식 pgTAP 실행은 아직 미검증이다. 브라우저 조작·승인 외부 출처 및 서버/UI 연결도 미검증 또는 미구현이다. [DB 평가 파일럿](DATABASE_PILOT.md) · [후속 개발 상세](EXTERNAL_LOOKUP_PILOT.md)
+> 개발 브랜치 v12.6 후속 상태: v9 안정 버전은 아래 기준을 유지한다. 별도 브랜치에는 내부 조회 공통화, 승인 외부 API 전송·실측표 검토, 저장 결정·재사용 검증, Supabase 평가용 16개 테이블 및 승인 실측 추천·옷장 이관·판매자 비공개 초안 계약을 추가했다. v12.5에서 전체 Node 테스트 248개, 타입 검사, 린트, 배포 빌드 및 HTTP 경로 검사를 통과했다. 일회용 PGlite에서 마이그레이션 4개와 SQL 단언 63개를 검증했다. v12.6에서는 실제 PostgreSQL 17.12의 독립 연결로 동시성 6개 시나리오를 검증하고 로컬 Supabase 설정 및 CI 검증 절차를 추가했다. 현재 환경 Docker 미설치 문제는 GitHub Actions의 일회용 Supabase 스택으로 보완했으며 정식 pgTAP 63개, 실제 Auth 및 비공개 API 경계 검증도 통과했다. 브라우저 조작·승인 외부 출처 및 서버/UI 연결도 미검증 또는 미구현이다. [DB 평가 파일럿](DATABASE_PILOT.md) · [후속 개발 상세](EXTERNAL_LOOKUP_PILOT.md)
 
 2026-12-20 FITMATCH v9 후속 검증 기준이다. 현재 구매 전 사이즈 확인, 쇼핑몰 위젯, 맞춤 상품 검색은 바지의 **의류 실측 유사도**를 계산한다. 공용 데이터는 코드에 담긴 카탈로그이며, 개인 옷과 기준 치수는 브라우저에 저장한다.
 
@@ -63,3 +63,5 @@ Next.js 16.4.6 App Router, React 19.3.0, TypeScript 5(strict), Tailwind CSS 4.3.
 - 2026-12-21 v12.5: GitHub 개발 브랜치 전체 소스를 확보해 의존성 설치 후 전체 Node 테스트 248개, `npm run typecheck`, ESLint, Next.js 배포 빌드를 통과했다. Cache Components와 충돌하는 OCR의 중복 runtime 선언 및 외부 조회 테스트 타입 오류를 수정했다. 10개 화면과 정적 쇼핑몰 데모 HTTP 200, 운영 OCR POST 차단 403을 확인했다. 실제 브라우저 실행 파일이 없어 화면 조작은 미검증이다. PGlite 기반 일회용 PostgreSQL 검증으로 4개 마이그레이션 및 63개 SQL 단언이 통과했다. 실제 Supabase 및 정식 pgTAP, 실인증, 동시성 검증과 운영 적용은 남았다.
 
 - 2026-12-21 v12.6: 임시 PostgreSQL 17.12 네이티브 서버에서 전체 마이그레이션 4개 적용 성공, 독립 DB 연결로 동시 이관/재시도/충돌/롤백, 판매자 초안 중복 및 권한·피드 키 철회 시 제출 차단을 6개 시나리오로 확인했다. 합성 인증 역할을 사용했다. 전체 Node 테스트 248개·타입·린트·빌드 통과. Supabase CLI 2.122.1 로컬 설정과 정식 pgTAP/Auth 자동 검증 워크플로를 준비했다. 이 환경에 Docker/Podman이 없어 정식 Supabase 검증 완료로 간주하지 않는다. [DB 평가 파일럿](DATABASE_PILOT.md).
+
+- v12.6 GitHub Actions [실행 결과](https://github.com/lsjseongjin-ai/fitmatch/actions/runs/50739731557): 일회용 Supabase 시작/종료, 정식 pgTAP 3개 파일·63개 단언, 두 합성 계정 가입/로그인/사용자 조회, 무효 토큰 거절 및 익명/인증 사용자의 비공개 fitmatch Data API 접근 차단 모두 성공. 네이티브 PostgreSQL 동시성 6개도 CI에서 재통과했다. 검증 대상 코드 커밋은 `25fbe3d`이며 운영 DB 및 앱의 로그인·서버 연결은 별도 과제다.
