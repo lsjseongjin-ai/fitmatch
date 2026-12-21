@@ -64,7 +64,13 @@ update fitmatch.products set publication_state='published' where id='41000000-00
 update fitmatch.measurement_sets set verification_status='verified' where id='60000000-0000-0000-0000-000000000001';
 update fitmatch.sources set verification_status='verified', store_permission='allowed',reuse_permission='allowed',
  display_permission='allowed',permission_evidence='test fixture only',checked_at=now() where id='50000000-0000-0000-0000-000000000001';
-select is((select table_version from fitmatch.recommendation_rows), 'v1', 'explicit approved version is visible in backend projection');
+insert into fitmatch.measurement_values(measurement_set_id,category,protocol_version,measurement_key,method,raw_label,raw_unit,raw_value)
+select '60000000-0000-0000-0000-000000000001','pants','garment-v1',key,method,key,'inch',value
+from (values ('hip_flat_width','flat_width',18),('thigh_flat_width','flat_width',11),
+ ('hem_flat_width','flat_width',8),('rise','linear_length',11),('pants_length','linear_length',39)) as data(key,method,value);
+do $$begin perform fitmatch.publish_size('43000000-0000-0000-0000-000000000001','70000000-0000-0000-0000-000000000001',
+ '70000000-0000-0000-0000-000000000001','reapprove fixture selection',true); end$$;
+select is((select distinct table_version from fitmatch.recommendation_rows), 'v1', 'explicit approved version is visible in backend projection');
 update fitmatch.sources set reuse_permission='denied' where id='50000000-0000-0000-0000-000000000001';
 select is((select count(*)::int from fitmatch.recommendation_rows), 0, 'revocation excludes previously published values');
 update fitmatch.sources set reuse_permission='allowed' where id='50000000-0000-0000-0000-000000000001';
@@ -79,11 +85,16 @@ insert into fitmatch.measurement_values(measurement_set_id,category,protocol_ver
  ('60000000-0000-0000-0000-000000000002','pants','garment-v1','waist_flat_width','flat_width','Waist','inch',14.5);
 insert into fitmatch.verified_bindings(id,measurement_set_id,evidence) values
  ('70000000-0000-0000-0000-000000000002','60000000-0000-0000-0000-000000000002','test fixture only');
-select is((select table_version from fitmatch.recommendation_rows), 'v1', 'new verified table is not automatically published');
+insert into fitmatch.measurement_values(measurement_set_id,category,protocol_version,measurement_key,method,raw_label,raw_unit,raw_value)
+select '60000000-0000-0000-0000-000000000002','pants','garment-v1',key,method,key,'inch',value
+from (values ('hip_flat_width','flat_width',18),('thigh_flat_width','flat_width',11),
+ ('hem_flat_width','flat_width',8),('rise','linear_length',11),('pants_length','linear_length',39)) as data(key,method,value);
+select is((select distinct table_version from fitmatch.recommendation_rows), 'v1', 'new verified table is not automatically published');
 select throws_ok($$update fitmatch.size_publications set size_id='43000000-0000-0000-0000-000000000002'$$,
  '23503', null, 'publication cannot link a different size');
-update fitmatch.size_publications set binding_id='70000000-0000-0000-0000-000000000002',measurement_set_id='60000000-0000-0000-0000-000000000002';
-select is((select table_version from fitmatch.recommendation_rows), 'v2', 'trusted explicit switch selects only new version');
+do $$begin perform fitmatch.publish_size('43000000-0000-0000-0000-000000000001','70000000-0000-0000-0000-000000000002',
+ '70000000-0000-0000-0000-000000000001','publish fixture revision',true); end$$;
+select is((select distinct table_version from fitmatch.recommendation_rows), 'v2', 'trusted explicit switch selects only new version');
 
 set local role authenticated;
 set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';

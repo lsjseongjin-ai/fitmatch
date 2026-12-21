@@ -193,6 +193,71 @@ try {
   await a.query("rollback");
   assert.equal(row(await admin.query("select count(*)::int as n from fitmatch.seller_drafts")).n, 1);
   console.log("PASS concurrent feed-key revocation denies submission");
+
+  // Publication uses only synthetic, pre-approved fixtures.
+  const size = "33000000-0000-0000-0000-000000000001";
+  const source = "34000000-0000-0000-0000-000000000001";
+  const set1 = "35000000-0000-0000-0000-000000000001";
+  const set2 = "35000000-0000-0000-0000-000000000002";
+  const binding1 = "36000000-0000-0000-0000-000000000001";
+  const binding2 = "36000000-0000-0000-0000-000000000002";
+  await admin.query(`
+    insert into fitmatch.brands(id,name) values ('31000000-0000-0000-0000-000000000001','Fixture brand');
+    insert into fitmatch.products(id,brand_id,category,model_name,publication_state) values
+      ('32000000-0000-0000-0000-000000000001','31000000-0000-0000-0000-000000000001','pants','Fixture denim','published');
+    insert into fitmatch.product_variants(id,product_id,category,variant_key) values
+      ('32100000-0000-0000-0000-000000000001','32000000-0000-0000-0000-000000000001','pants','blue');
+  `);
+  await admin.query("insert into fitmatch.product_sizes(id,variant_id,category,size_key,size_label) values ($1,'32100000-0000-0000-0000-000000000001','pants','27','27')", [size]);
+  await admin.query("insert into fitmatch.sources(id,provider,kind,verification_status,store_permission,reuse_permission,display_permission,permission_evidence,checked_at) values ($1,'Fixture','external_lookup','verified','allowed','allowed','allowed','synthetic only',now())", [source]);
+  for (const [set, binding, version] of [[set1,binding1,"v1"], [set2,binding2,"v2"]]) {
+    await admin.query("insert into fitmatch.measurement_sets(id,size_id,category,source_id,candidate_id,product_url,table_version,protocol_version,original_unit,retrieved_at,verification_status) values ($1,$2,'pants',$3,'fixture','https://example.invalid/denim',$4,'garment-v1','cm',now(),'verified')", [set,size,source,version]);
+    await admin.query(`
+      insert into fitmatch.measurement_values(measurement_set_id,category,protocol_version,measurement_key,method,raw_label,raw_unit,raw_value)
+      select $1,'pants','garment-v1',key,method,key,'cm',value from
+        (values ('waist_flat_width','flat_width',35),('hip_flat_width','flat_width',46),
+          ('thigh_flat_width','flat_width',29),('hem_flat_width','flat_width',21),
+          ('rise','linear_length',29),('pants_length','linear_length',99)) v(key,method,value)
+    `, [set]);
+    await admin.query("insert into fitmatch.verified_bindings(id,measurement_set_id,evidence) values ($1,$2,'fixture')", [binding,set]);
+  }
+  const publish = (client, binding, expected = null) => client.query(
+    "select fitmatch.publish_size($1,$2,$3,'fixture',true) as result", [size,binding,expected]);
+  const beginService = client => client.query("begin; set local role service_role");
+  await beginService(a);
+  assert.equal(row(await publish(a,binding1)).result,"published");
+  await beginService(b);
+  const competing = pending(publish(b,binding2));
+  await blocked(admin,b);
+  await beginService(c);
+  const mutating = pending(c.query("update fitmatch.measurement_values set raw_value=36 where measurement_set_id=$1 and measurement_key='waist_flat_width'", [set1]));
+  await blocked(admin,c);
+  await a.query("commit");
+  const lost = await competing;
+  assert.ifError(lost.error);
+  assert.equal(row(lost.value).result,"conflict");
+  await b.query("commit");
+  const immutable = await mutating;
+  assert.equal(immutable.error?.code,"55000");
+  await c.query("rollback");
+  assert.equal(row(await admin.query("select count(*)::int as n from fitmatch.size_publication_events")).n,1);
+  assert.equal(row(await admin.query("select count(*)::int as n from fitmatch.recommendation_rows")).n,6);
+  console.log("PASS competing publication cannot replace current version");
+  console.log("PASS write waiting on publication cannot mutate sealed measurements");
+
+  await admin.query("begin");
+  await admin.query("update fitmatch.sources set display_permission='denied' where id=$1", [source]);
+  await beginService(b);
+  const afterRevocation = pending(publish(b,binding2,binding1));
+  await blocked(admin,b);
+  await admin.query("commit");
+  const blockedPublication = await afterRevocation;
+  assert.equal(blockedPublication.error?.code,"42501");
+  await b.query("rollback");
+  assert.equal(row(await admin.query("select count(*)::int as n from fitmatch.recommendation_rows")).n,0);
+  assert.equal(row(await admin.query("select count(*)::int as n from fitmatch.size_publication_events")).n,1);
+  console.log("PASS publication waiting on source permission revocation is denied");
+
 } finally {
   // Close every session even on a failed assertion; no persistent fixture data.
   await Promise.allSettled(clients.map(client => client.end()));
