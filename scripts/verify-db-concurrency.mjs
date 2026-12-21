@@ -258,6 +258,26 @@ try {
   assert.equal(row(await admin.query("select count(*)::int as n from fitmatch.size_publication_events")).n,1);
   console.log("PASS publication waiting on source permission revocation is denied");
 
+  // Public invoker bridge preserves owner isolation without exposing private schema.
+  await beginAs(a,userA);
+  const rpcArgs=[JSON.stringify(item("Account RPC fixture","account-rpc"))];
+  const rpcSaved=row(await a.query("select * from public.fitmatch_import_wardrobe($1::jsonb,true)",rpcArgs));
+  assert.equal(rpcSaved.result,"inserted");
+  assert.ok((await a.query("select * from public.fitmatch_list_wardrobe(0)")).rows.some(x=>x.id===rpcSaved.wardrobe_item_id));
+  await a.query("commit");
+  await beginAs(b,userB);
+  assert.ok(!(await b.query("select * from public.fitmatch_list_wardrobe(0)")).rows.some(x=>x.id===rpcSaved.wardrobe_item_id));
+  assert.equal(row(await b.query("select public.fitmatch_delete_wardrobe($1) as deleted",[rpcSaved.wardrobe_item_id])).deleted,false);
+  await b.query("commit");
+  await beginAs(a,userA);
+  assert.equal(row(await a.query("select public.fitmatch_delete_wardrobe($1) as deleted",[rpcSaved.wardrobe_item_id])).deleted,true);
+  assert.equal(row(await a.query("select * from public.fitmatch_import_wardrobe($1::jsonb,true)",rpcArgs)).result,"deleted");
+  await a.query("commit");
+  await c.query("begin; set local role anon");
+  await assert.rejects(c.query("select * from public.fitmatch_list_wardrobe(0)"),{code:"42501"});
+  await c.query("rollback");
+  console.log("PASS public account RPC: owner read/delete isolation, retry tombstone, anonymous denial");
+
 } finally {
   // Close every session even on a failed assertion; no persistent fixture data.
   await Promise.allSettled(clients.map(client => client.end()));

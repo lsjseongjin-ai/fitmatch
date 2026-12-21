@@ -154,3 +154,9 @@ node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-
 - Node 262개 및 타입·린트·빌드 통과. 이전 v13.3 검증도 재통과. 홈·옷장·추천·사이즈 확인의 데스크톱/모바일 화면을 확인했다. 아직 실제 상품 공급, 외부 쇼핑몰 임베드 테스트, 운영 배포, 실측 추천의 착용 정확성, 계정 기반 저장/이관은 별도 과제다.
 
 - v13.4 GitHub Actions [실행 결과](https://github.com/lsjseongjin-ai/fitmatch/actions/runs/50746911413): 검증 코드 커밋 `7aed553`에서 두 작업 성공. 실제 Supabase 정식 pgTAP 102개·Auth/API 경계, PostgreSQL 동시성 9개, Node 262개·타입·린트·빌드, HTTP 및 Chromium 통합 PASS 로그 10개(소비자 흐름 2개 포함)를 확인했다.
+
+## v14.1 계정 옷장 로컬 파일럿
+
+- `/my-fit/account`, POST `/api/account` 및 public RPC `fitmatch_import_wardrobe`, `fitmatch_list_wardrobe`, `fitmatch_delete_wardrobe`. RPC는 security invoker로 기존 사용자 RLS와 영수증 기반 동시 이관/삭제 동작을 유지한다. private 스키마의 Data API 노출 설정은 변경하지 않는다. Auth에서 토큰으로 사용자 확인 후 같은 토큰으로 RPC를 호출하며 본문 계정 ID는 계정 변경 검출용이다.
+- 서버 설정 `FITMATCH_ACCOUNT_PILOT_ORIGIN=http://127.0.0.1:3000` 및 `FITMATCH_ACCOUNT_PILOT_KEY`에 일회용 Supabase CLI의 publishable/anon 키를 지정한다. API 주소는 `http://127.0.0.1:54321` 고정, 설정 없으면 503. 실제 비밀번호/개인정보 사용 금지, 운영 서버 배포 금지. 서비스 키 거부, HTTP 로컬 전용의 HttpOnly/SameSite Strict/경로 제한 쿠키, Origin/JSON/크기/입력 제한, no-store. 접근 토큰 최대 1시간까지만 보존하며 refresh token은 저장하지 않아 만료 후 재로그인해야 한다. 로그아웃은 제공자 세션 종료를 시도하고 쿠키를 제거하지만 JWT는 자체 만료까지 유효할 수 있다. 생산 환경은 HTTPS Secure 쿠키, 이메일 확인, 세션 갱신·철회, 요청 속도 제한 및 감사 정책을 갖춘 별도 승인 이후 연결한다.
+- 이관은 사용자 미리보기에서 선택/동의한 메타데이터로 한정하고 원래 로컬 데이터는 유지한다. 실측/신뢰 연결은 자동으로 서버 옷장에 복사되지 않으며 추천에 아직 연결하지 않는다. API·모바일 검증 스크립트: `scripts/verify-account-pilot.mjs` (실제 일회용 Supabase CLI 상태에서만 실행, 배포 빌드 필요).

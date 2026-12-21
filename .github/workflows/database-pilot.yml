@@ -6,6 +6,9 @@ on:
       - 'supabase/**'
       - 'scripts/verify-db-concurrency.mjs'
       - 'scripts/verify-supabase-auth.mjs'
+      - 'scripts/verify-account-pilot.mjs'
+      - 'app/api/account/**'
+      - 'lib/database/account-pilot*.ts'
       - 'scripts/verify-recommendation-api.mjs'
       - 'scripts/verify-server-ui.mjs'
       - 'scripts/verify-consumer-journey.mjs'
@@ -44,6 +47,13 @@ jobs:
         run: supabase test db --local
       - name: Verify native Auth and private API boundary
         run: node scripts/verify-supabase-auth.mjs
+      - name: Install account pilot app and browser
+        run: |
+          npm ci
+          npm run build
+          npm install --prefix "${RUNNER_TEMP}/fitmatch-browser" --no-save --no-audit --no-fund playwright-core@1.66.1 @sparticuz/chromium@158.0.1
+      - name: Verify account API and mobile browser against actual Supabase
+        run: node scripts/verify-account-pilot.mjs "${RUNNER_TEMP}/fitmatch-browser"
       - name: Stop disposable stack
         if: always()
         run: supabase stop --no-backup
