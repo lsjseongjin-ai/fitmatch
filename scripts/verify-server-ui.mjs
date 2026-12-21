@@ -10,7 +10,7 @@ export async function verifyServerUi({baseUrl,variantId,browserDirectory,phase="
   const {default:binary}=await import(pathToFileURL(require.resolve("@sparticuz/chromium")).href);
   const playwright=await import(pathToFileURL(require.resolve("playwright-core")).href);
   const chromium=playwright.chromium??playwright.default.chromium;
-  const browser=await chromium.launch({executablePath:await binary.executablePath(),args:binary.args,headless:true});
+  const browser=await chromium.launch({executablePath:await binary.executablePath(),args:binary.args.filter(arg=>arg!=="--disable-web-security"),headless:true});
   try {
     const page=await browser.newPage({viewport:{width:390,height:844}});
     page.setDefaultTimeout(15000);

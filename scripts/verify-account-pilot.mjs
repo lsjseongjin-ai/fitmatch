@@ -74,7 +74,7 @@ try {
     const require=createRequire(resolve(process.argv[2],"package.json"));
     const {default:binary}=await import(pathToFileURL(require.resolve("@sparticuz/chromium")).href);
     const pw=await import(pathToFileURL(require.resolve("playwright-core")).href);
-    browser=await (pw.chromium??pw.default.chromium).launch({executablePath:await binary.executablePath(),args:binary.args,headless:true});
+    browser=await (pw.chromium??pw.default.chromium).launch({executablePath:await binary.executablePath(),args:binary.args.filter(arg=>arg!=="--disable-web-security"),headless:true});
     const page=await browser.newPage({viewport:{width:390,height:844}});
     page.setDefaultTimeout(20000);
     await page.goto(origin+"/my-fit",{waitUntil:"networkidle"});
@@ -90,7 +90,11 @@ try {
     const cred=credentials();
     await page.getByLabel("이메일").fill(cred.email);
     await page.getByLabel("비밀번호").fill(cred.password);
+    const signupResponse=page.waitForResponse(r=>r.url()===origin+"/api/account"&&r.request().method()==="POST"&&r.request().postDataJSON()?.action==="signup");
     await page.getByRole("button",{name:"테스트 계정 가입"}).click();
+    const signupResult=await signupResponse;
+    const signupBody=await signupResult.json();
+    assert.equal(signupBody.ok,true,"browser signup: "+signupResult.status()+" "+String(signupBody.reason??""));
     await page.getByText(/가입 요청을 완료했습니다/).waitFor();
     await page.getByLabel("비밀번호").fill(cred.password);
     await page.getByRole("button",{name:"로그인",exact:true}).click();
