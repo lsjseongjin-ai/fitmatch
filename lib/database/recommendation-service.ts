@@ -16,14 +16,17 @@ const knownKeys = (value: Record<string, unknown>, allowed: readonly string[]) =
   Object.keys(value).every(key => allowed.includes(key));
 
 type RecommendationRequest =
-  | { mode: "catalog" }
+  | { mode: "catalog"; variantId?: string }
   | { mode: "search"; inputs: SearchInputs; excludedVariantId?: string }
   | { mode: "size_check"; inputs: SearchInputs; variantId: string };
 type InputError = "invalid_request" | "invalid_measurement" | "insufficient_measurements";
 
 export function parseRecommendationRequest(value: unknown): RecommendationRequest | InputError {
   if (!record(value)) return "invalid_request";
-  if (value.mode === "catalog") return knownKeys(value, ["mode"]) ? { mode: "catalog" } : "invalid_request";
+  if (value.mode === "catalog") {
+    if (!knownKeys(value, ["mode", "variantId"]) || (value.variantId !== undefined && !isUuid(value.variantId))) return "invalid_request";
+    return { mode: "catalog", ...(isUuid(value.variantId) ? { variantId: value.variantId.toLowerCase() } : {}) };
+  }
   if (value.mode !== "search" && value.mode !== "size_check") return "invalid_request";
   const mode = value.mode;
   if (!knownKeys(value, ["mode", "measurementsCm", mode === "search" ? "excludedVariantId" : "variantId"]))
@@ -74,7 +77,7 @@ export async function runRecommendation(value: unknown, read: RecommendationRead
   const parsed = parseRecommendationRequest(value);
   if (typeof parsed === "string") return { status: "error", reason: parsed } as const;
   try {
-    const variantId = parsed.mode === "size_check" ? parsed.variantId : null;
+    const variantId = parsed.mode === "search" ? null : parsed.variantId ?? null;
     const rows = await read(variantId);
     if (!Array.isArray(rows) || rows.length > recommendationRowLimit || !rows.every(validRow))
       return { status: "error", reason: "catalog_unavailable" } as const;
@@ -87,14 +90,17 @@ export async function runRecommendation(value: unknown, read: RecommendationRead
       return { status: "error", reason: "catalog_unavailable" } as const;
     if (parsed.mode === "catalog") {
       const variants = new Map<string, { productId: string; variantId: string; name: string; brand: string;
-        color: string | null; season: string | null; sizes: { sizeId: string; sizeLabel: string }[] }>();
+        color: string | null; season: string | null; productUrls: string[]; sizes: { sizeId: string; sizeLabel: string }[] }>();
       for (const candidate of candidates) {
         const existing = variants.get(candidate.variantId);
         const size = { sizeId: candidate.sizeId, sizeLabel: candidate.sizeLabel };
-        if (existing) existing.sizes.push(size);
+        if (existing) {
+          existing.sizes.push(size);
+          if (!existing.productUrls.includes(candidate.productUrl)) existing.productUrls.push(candidate.productUrl);
+        }
         else {
           const { productId, variantId, name, brand, color, season } = candidate;
-          variants.set(variantId, { productId, variantId, name, brand, color, season, sizes: [size] });
+          variants.set(variantId, { productId, variantId, name, brand, color, season, productUrls: [candidate.productUrl], sizes: [size] });
         }
       }
       return { status: "success", mode: "catalog", variants: [...variants.values()] } as const;

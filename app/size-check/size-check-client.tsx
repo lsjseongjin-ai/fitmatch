@@ -31,6 +31,7 @@ export default function SizeCheckClient() {
       <section>
         <h1 className="sc-page-title">구매 전 사이즈 확인</h1>
         <p className="sc-description">사고 싶은 바지를 찾고, 잘 맞는 내 옷과 비교하세요.</p>
+        <Link className="sr-mode-link" href="/size-check/server">서버 카탈로그로 비교하기 →</Link>
         <form className="sc-search" onSubmit={(e) => { e.preventDefault(); find(query); }}>
           <label htmlFor="check-query" className="sc-search-label">브랜드·상품명 또는 상품 URL</label>
           <input id="check-query" value={query} onChange={(e) => { setQuery(e.target.value); setMatches(null); setChosen(""); setSearchStatus(null); }} placeholder="예: Basic Straight Denim" required className="sc-search-input" />

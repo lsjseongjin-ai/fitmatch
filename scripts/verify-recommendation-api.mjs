@@ -11,6 +11,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import pg from "pg";
 import { sampleModels } from "../lib/pants/catalog.ts";
+import { verifyServerUi } from "./verify-server-ui.mjs";
 import { createSearchInput, searchProducts } from "../lib/product-search.ts";
 
 if (!process.argv[2]) throw Error("Specify the embedded-postgres entry point.");
@@ -118,6 +119,7 @@ try {
   const catalog=await post({mode:"catalog"});
   assert.equal(catalog.variants.length,1);
   assert.deepEqual(catalog.variants[0].sizes.map(s=>s.sizeId),sizeIds);
+  assert.deepEqual(await post({mode:"catalog",variantId:variant}),catalog);
   const checked=await post({mode:"size_check",variantId:variant,measurementsCm:reference});
   const found=await post({mode:"search",measurementsCm:reference});
   const inputs=Object.fromEntries(Object.entries(reference).map(([k,v])=>[k,createSearchInput(String(v),"cm")]));
@@ -131,10 +133,12 @@ try {
   console.log("PASS production HTTP catalog/search/size check matches 27 size, 96 points and all differences");
   assert.equal((await post({mode:"size_check",variantId:randomUUID(),measurementsCm:reference},404)).reason,"unknown_product");
   assert.equal((await post({mode:"search",measurementsCm:reference,rows:[]},400)).reason,"invalid_request");
+  if(process.argv[3])await verifyServerUi({baseUrl:new URL(url).origin,variantId:variant,browserDirectory:process.argv[3]});
   await admin.query("update fitmatch.sources set display_permission='denied' where id=$1",[source]);
   assert.deepEqual(await post({mode:"catalog"}),{status:"success",mode:"catalog",variants:[]});
   assert.equal((await post({mode:"size_check",variantId:variant,measurementsCm:reference},404)).reason,"unknown_product");
   console.log("PASS current source revocation removes results immediately, no demo substitution");
+  if(process.argv[3])await verifyServerUi({baseUrl:new URL(url).origin,variantId:variant,browserDirectory:process.argv[3],phase:"revoked"});
   await admin.query("revoke fitmatch_recommendation_reader from fitmatch_api_test");
   assert.equal((await post({mode:"catalog"},503)).reason,"catalog_unavailable");
   console.log("PASS revoked reader returns unavailable rather than leaked database details");
@@ -142,6 +146,7 @@ try {
   await startApp();
   assert.deepEqual(await post({mode:"catalog"},503),{status:"error",reason:"catalog_unavailable"});
   console.log("PASS unconfigured deployment is disabled by default");
+  if(process.argv[3])await verifyServerUi({baseUrl:new URL(url).origin,variantId:variant,browserDirectory:process.argv[3],phase:"unavailable"});
 }finally{
   await stopApp();
   if(reader)await reader.end();

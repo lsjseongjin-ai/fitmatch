@@ -35,6 +35,9 @@ test("server catalog and both recommendation paths share actual model shape and 
   assert.equal(catalog.status,"success");
   if (catalog.status !== "success" || catalog.mode !== "catalog") assert.fail();
   assert.equal(catalog.variants[0].sizes.length, model.options.length);
+  assert.deepEqual(catalog.variants[0].productUrls,["https://example.invalid/denim"]);
+  assert.deepEqual(await runRecommendation({mode:"catalog",variantId:variant},async id=>{assert.equal(id,variant);return rows;}),catalog);
+  assert.deepEqual(await runRecommendation({mode:"catalog",variantId:missing},async()=>[]),{status:"success",mode:"catalog",variants:[]});
   const searched = await runRecommendation(search, read);
   const checked = await runRecommendation(size, read);
   if (searched.status !== "success" || searched.mode !== "search" || checked.status !== "success" || checked.mode !== "size_check") assert.fail();

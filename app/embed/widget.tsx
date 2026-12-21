@@ -1,5 +1,6 @@
 "use client";
 
+import ServerCatalog from "../server-recommendations/catalog";
 import { useState } from "react";
 import "./size-check.css";
 import Link from "next/link";
@@ -22,6 +23,7 @@ const example = demoValues;
 
 export default function FitWidget() {
   const params = useSearchParams();
+  if (params.get("data") === "server") return <ServerCatalog variantId={params.get("variant") ?? ""} embedded example={params.get("example") === "1"} />;
   const key = params.get("product");
   const showExample = params.get("example") === "1";
   const model = getEmbedProduct(key);

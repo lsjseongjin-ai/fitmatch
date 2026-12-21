@@ -7,6 +7,13 @@ on:
       - 'scripts/verify-db-concurrency.mjs'
       - 'scripts/verify-supabase-auth.mjs'
       - 'scripts/verify-recommendation-api.mjs'
+      - 'scripts/verify-server-ui.mjs'
+      - 'app/server-recommendations/**'
+      - 'app/fit-search/**'
+      - 'app/fit-search-client.tsx'
+      - 'app/size-check/**'
+      - 'app/embed/**'
+      - 'app/page.tsx'
       - 'app/api/recommendations/**'
       - 'lib/database/recommendation-*.ts'
       - 'package.json'
@@ -56,5 +63,7 @@ jobs:
         run: npm ci
       - name: Verify project
         run: npm test && npm run typecheck && npm run lint && npm run build
-      - name: Verify production HTTP recommendations with native PostgreSQL
-        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-test-hooks.mjs scripts/verify-recommendation-api.mjs "${RUNNER_TEMP}/fitmatch-pg/node_modules/embedded-postgres/dist/index.js"
+      - name: Install isolated headless browser runtime
+        run: npm install --prefix "${RUNNER_TEMP}/fitmatch-browser" --no-save --no-audit --no-fund playwright-core@1.66.1 @sparticuz/chromium@158.0.1
+      - name: Verify production HTTP and mobile Chromium with native PostgreSQL
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-test-hooks.mjs scripts/verify-recommendation-api.mjs "${RUNNER_TEMP}/fitmatch-pg/node_modules/embedded-postgres/dist/index.js" "${RUNNER_TEMP}/fitmatch-browser"

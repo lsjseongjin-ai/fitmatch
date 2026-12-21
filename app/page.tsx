@@ -123,7 +123,7 @@ export default function Home() {
               <p className={"fm-eyebrow"}>FIND YOUR FIT</p>
               <h2>좋아하는 핏으로<br />새로운 옷을 발견하세요.</h2>
               <p className={"fm-sectionIntro"}>잘 맞는 바지 하나를 기준으로 데님, 슬랙스, 치노 등 다른 상품까지 비교할 수 있어요. 핏이 비슷한 상품을 먼저 찾고 그 안에서 취향대로 골라보세요.</p>
-              <div className={"fm-actions"}><Link href="/fit-search" className={"fm-primaryButton"}>맞춤 상품 찾기 <span aria-hidden="true">→</span></Link><Link href="/my-fit" className={"fm-textLink"}>내 옷장 보기 →</Link></div>
+              <div className={"fm-actions"}><Link href="/fit-search" className={"fm-primaryButton"}>맞춤 상품 찾기 <span aria-hidden="true">→</span></Link><Link href="/my-fit" className={"fm-textLink"}>내 옷장 보기 →</Link><Link href="/fit-search/server" className={"fm-textLink"}>서버 카탈로그 체험 →</Link></div>
             </div>
             <div className={"fm-discoveryPhoto"}><Image src="/fitmatch-hero.jpg" fill sizes="(max-width: 760px) 100vw, 45vw" alt="서로 다른 소재와 실루엣의 팬츠를 입은 모델" /></div>
           </div>

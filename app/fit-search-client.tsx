@@ -366,6 +366,7 @@ export default function FitSearch() {
           <p className="mt-6 max-w-xl text-lg leading-8 text-gray-500">
             잘 맞는 바지의 실측으로 다른 브랜드와 종류의 바지에서 비슷한 핏과 사이즈를 찾아보세요.
           </p>
+          <Link href="/fit-search/server" className="mt-4 inline-block text-sm underline">서버 카탈로그로 검색하기 →</Link>
         </div>
       </section>
 
