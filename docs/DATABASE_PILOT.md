@@ -169,3 +169,5 @@ node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-
 - 다른 기기 로그인 후 독립 검색·사이즈 확인에서 기준을 불러온다. 추천 요청은 의류 실측 및 필요한 공개 상품 ID만 포함한다. 로컬 확인 실측 또는 확인된 개인 프로필을 선택해 다시 확인할 수 있으며 자동 이관하지 않는다. 공식 카탈로그 실측과 개인 실측은 분리하고 위젯 계정 공유는 하지 않는다.
 - 실제 운영 인증, 개인별 착용 기록/프로필 전체 동기화, 검증된 공식 실측의 자동 연결은 후속 과제다.
 - 로컬 검증: Node 271개, 타입·린트·배포 빌드 통과. 네이티브 PostgreSQL 11개(신규 동시 기준 설정 포함), 기존 실제 DB HTTP/Chromium 회귀 10개 통과. 신규 pgTAP 15개와 실제 Supabase 계정↔다른 브라우저의 추천 검사는 CI에서 실행하도록 추가했다(결과 확인 전).
+
+- v14.2 GitHub Actions [최종 검증](https://github.com/lsjseongjin-ai/fitmatch/actions/runs/50753379400): 코드 `3d55c92`에서 두 작업 모두 성공. 정식 Supabase pgTAP 6개 파일 127개 단언, 실제 Auth/비공개 API 경계, 개인 실측 동의·타 계정 격리·삭제 연동, 독립 모바일 브라우저의 동일 계정 기준 실측 복원 및 FIT SEARCH/SIZE CHECK 모두 27사이즈·96점과 실측만 전송하는 요청을 확인했다. 기존 네이티브 PostgreSQL 11개·Node 271개·타입·린트·빌드·HTTP/Chromium 10개도 CI 통과. 실제 운영 환경·모바일 기기 및 실상품은 미검증이다.

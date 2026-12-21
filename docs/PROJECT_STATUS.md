@@ -86,3 +86,7 @@ Next.js 16.4.6 App Router, React 19.3.0, TypeScript 5(strict), Tailwind CSS 4.3.
 - 2026-12-21 v14.2: 계정 옷장에 사용자가 명시적으로 확인한 개인 바지 실측(cm, 3~6부위)을 저장·삭제하고 한 벌을 추천 기준으로 지정하는 개발 파일럿을 구현했다. 독립 서버 FIT SEARCH/SIZE CHECK에서 로그인 계정의 기준 실측을 불러올 수 있다. 기존 로컬 데이터는 유지하며, 동의 없는 자동 이관·공식 카탈로그 승격·외부 위젯 계정 공유·착용 기록 동기화는 하지 않는다. 운영 로그인·실상품 연동 및 공식 검증 실측 자동 연결은 후속 과제다. 판매자 초안·승인 UI 연결을 다음 단계로 둔다.
 - 사용자 확정 수익 모델: 제휴 쇼핑몰 1~2개월 무료 체험 후 구독, 소비자 앱 초기 무료, 구독 미도입 쇼핑몰은 별도 성과형 제휴 계약이 가능한 경우에만 구매 수수료를 받는다. 추천 순위는 수익 모델과 분리하며 결제·성과 추적은 아직 미구현이다. [제품 명세](PRODUCT_SPEC.md)
 - v14.2 로컬 검증: Node 271개, TypeScript/ESLint/빌드, 네이티브 PostgreSQL 11개 및 기존 DB HTTP/Chromium 10개 PASS. 신규 정식 Supabase pgTAP와 계정 기반 기기 간 브라우저 추천 자동 검증은 CI 결과 확인 대상이다.
+
+- v14.2 GitHub Actions [최종 검증](https://github.com/lsjseongjin-ai/fitmatch/actions/runs/50753379400): 코드 에서 두 작업 모두 성공. 정식 Supabase pgTAP 6개 파일 127개 단언, 실제 Auth/비공개 API 경계, 개인 실측 동의·타 계정 격리·삭제 연동, 독립 모바일 브라우저의 동일 계정 기준 실측 복원 및 FIT SEARCH/SIZE CHECK 모두 27사이즈·96점과 실측만 전송하는 요청을 확인했다. 기존 네이티브 PostgreSQL 11개·Node 271개·타입·린트·빌드·HTTP/Chromium 10개도 CI 통과. 실제 운영 환경·모바일 기기 및 실상품은 미검증이다.
+
+- v14.2 GitHub Actions [최종 검증](https://github.com/lsjseongjin-ai/fitmatch/actions/runs/50753379400): 코드 `3d55c92`에서 두 작업 모두 성공. 정식 Supabase pgTAP 6개 파일 127개 단언, 실제 Auth/비공개 API 경계, 개인 실측 동의·타 계정 격리·삭제 연동, 독립 모바일 브라우저의 동일 계정 기준 실측 복원 및 FIT SEARCH/SIZE CHECK 모두 27사이즈·96점과 실측만 전송하는 요청을 확인했다. 기존 네이티브 PostgreSQL 11개·Node 271개·타입·린트·빌드·HTTP/Chromium 10개도 CI 통과. 실제 운영 환경·모바일 기기 및 실상품은 미검증이다.
