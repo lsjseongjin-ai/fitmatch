@@ -75,3 +75,5 @@ Next.js 16.4.6 App Router, React 19.3.0, TypeScript 5(strict), Tailwind CSS 4.3.
 - v13.3 GitHub Actions [실행 결과](https://github.com/lsjseongjin-ai/fitmatch/actions/runs/50745070364): 코드 커밋 `af8554f`에서 두 작업 모두 성공. 실제 Supabase 정식 pgTAP 102개·Auth/API 경계, PostgreSQL 동시성 9개, Node 262개·타입·린트·빌드 및 HTTP/모바일 Chromium 통합 8개 PASS 로그를 재확인했다.
 
 - 2026-12-21 v13.4: 첫 중간 점검용 소비자 여정을 검증했다. MY FIT·확인된 옷 등록 화면에서 서버 맞춤 상품 및 구매 전 비교로 직접 이동할 수 있고, 옷장에 비교 가능한 의류가 한 벌이고 저장소 읽기가 정상인 경우 한 번의 선택으로 실측을 불러온다. 로컬 저장 형식 및 기존 경로 유지. 실제 일회용 DB + Next 배포 모드 + 390×844 Chromium에서 홈→예시 옷장 등록→새로고침 복원→서버 검색→SIZE CHECK, cm/inch 전환의 요청 동일성, 요청 개인정보 최소화, 통신 실패 후 재시도, 예시 상품의 확인 저장 차단, 사이즈표 오류/수정→확인 저장/복원→프로필 활성화→추천(27사이즈·96점)을 검증했다. 기존 위젯·권한 철회·미설정 테스트도 재통과. Node 262개·타입·린트·빌드 통과. 실제 실행 화면을 데스크톱/모바일에서 캡처했다. 실상품/운영 DB/외부 도메인 및 실제 모바일은 아직 미검증이며 중간 검토 후 로그인 기반 이관과 판매자 게시 UI를 진행한다.
+
+- v13.4 GitHub Actions [실행 결과](https://github.com/lsjseongjin-ai/fitmatch/actions/runs/50746911413): 검증 코드 커밋 `7aed553`에서 두 작업 성공. 실제 Supabase 정식 pgTAP 102개·Auth/API 경계, PostgreSQL 동시성 9개, Node 262개·타입·린트·빌드, HTTP 및 Chromium 통합 PASS 로그 10개(소비자 흐름 2개 포함)를 확인했다.

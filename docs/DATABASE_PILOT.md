@@ -152,3 +152,5 @@ node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-
 - [소비자 브라우저 회귀 스크립트](../scripts/verify-consumer-journey.mjs)를 기존 임시 PostgreSQL+production Next+Chromium 통합에 추가했다. 새 컨텍스트에서 실제 UI로 MY FIT 예시 등록과 복원, 기준 한 벌 선택, 27사이즈·96점의 서버 검색→SIZE CHECK 일치, 단위 변경 전후 요청 동등성과 외부 전송 필드 제한, 일회성 통신 실패 후 재시도, 확인된 사이즈표 등록/복원과 프로필 사용, 합성 카탈로그를 실제 확인 의류로 저장하지 못하는 경계를 검사한다. 별도의 운영 DB나 외부 상품에 접근하지 않는다.
 - 기존 재현 명령에 `FITMATCH_REVIEW_DIR=/tmp/fitmatch-review` 환경 변수를 지정하면 실제 브라우저 화면을 선택적으로 PNG로 캡처한다. 데이터는 테스트 전용 합성 기준 의류와 제품이다. CI에는 캡처 경로를 설정하지 않는다.
 - Node 262개 및 타입·린트·빌드 통과. 이전 v13.3 검증도 재통과. 홈·옷장·추천·사이즈 확인의 데스크톱/모바일 화면을 확인했다. 아직 실제 상품 공급, 외부 쇼핑몰 임베드 테스트, 운영 배포, 실측 추천의 착용 정확성, 계정 기반 저장/이관은 별도 과제다.
+
+- v13.4 GitHub Actions [실행 결과](https://github.com/lsjseongjin-ai/fitmatch/actions/runs/50746911413): 검증 코드 커밋 `7aed553`에서 두 작업 성공. 실제 Supabase 정식 pgTAP 102개·Auth/API 경계, PostgreSQL 동시성 9개, Node 262개·타입·린트·빌드, HTTP 및 Chromium 통합 PASS 로그 10개(소비자 흐름 2개 포함)를 확인했다.
