@@ -7,7 +7,7 @@ export default function ServerPageShell({mode,children}:{mode:"search"|"check";c
   return <main className="sc-page">
     <header className="sc-header"><div className="sc-header-inner">
       <Link href="/" className="sc-logo">FITMATCH</Link>
-      <nav className="sc-nav"><Link href="/my-fit">MY FIT</Link><Link href={mode==="search"?"/size-check":"/fit-search"}>{mode==="search"?"사이즈 확인":"맞춤 상품 검색"}</Link></nav>
+      <nav className="sc-nav"><Link href="/my-fit">MY FIT</Link><Link href="/cart">장바구니</Link><Link href={mode==="search"?"/size-check":"/fit-search"}>{mode==="search"?"사이즈 확인":"맞춤 상품 검색"}</Link></nav>
     </div></header>
     <div className="sc-main">
       <section>

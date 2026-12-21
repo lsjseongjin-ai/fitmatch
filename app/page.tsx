@@ -34,6 +34,7 @@ export default function Home() {
           </nav>
           <div className={"fm-headerActions"}>
             <Link href="/my-fit">MY FIT</Link>
+            <Link href="/cart">장바구니</Link>
             <a className={"fm-headerButton"} href="/demo">체험하기 <span aria-hidden="true">↗</span></a>
           </div>
         </div>

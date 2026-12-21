@@ -19,6 +19,8 @@ async function score(page) {
   await result.waitFor();
   assert.equal(await result.textContent(),"96점");
   assert.equal(await page.locator(".sc-size:visible").textContent(),"27");
+  const details=page.locator(".fv-details:visible");
+  if(!await details.evaluate(el=>el.open))await details.locator("summary").click();
   assert.equal(await page.locator(".sc-table-row:visible").count(),6);
   return page.locator(".sc-table-row:visible").allTextContents();
 }

@@ -3,6 +3,7 @@
 import ServerCatalog from "../server-recommendations/catalog";
 import { useState } from "react";
 import "./size-check.css";
+import { AddToCart, FitSizeOptions, FitVisual } from "../components/fit-visual";
 import Link from "next/link";
 import { createMyFitStore } from "../../lib/my-fit/storage";
 import { confirmedReferences, wardrobeReferences, type FitChoice } from "../../lib/embed/references";
@@ -39,7 +40,10 @@ export function SizeForm({ model, showExample, standalone = false }: { model: No
   const [references, setReferences] = useState<FitChoice[] | null>(null);
   const [result, setResult] = useState<ReturnType<typeof recommendEmbedSize> | null>(() => showExample ? recommendEmbedSize(model.modelKey, demoInputs) : null);
 
+  const [selected,setSelected]=useState(0);
+
   function compare(inputs: SearchInputs, label: string) {
+    setSelected(0);
     setValues(Object.fromEntries(productMeasurementKeys.map((key) => [key, inputs[key]?.raw ?? ""])) as typeof empty);
     setSource(label);
     setMessage("");
@@ -74,10 +78,10 @@ export function SizeForm({ model, showExample, standalone = false }: { model: No
   }
 
   function reset() {
-    setValues(empty); setResult(null); setSource(""); setMessage(""); setManual(false); setReferences(null);
+    setSelected(0); setValues(empty); setResult(null); setSource(""); setMessage(""); setManual(false); setReferences(null);
   }
 
-  const best = result?.status === "success" ? result.results[0] : undefined;
+  const best = result?.status === "success" ? result.results[selected] : undefined;
   const button = "sc-button";
   return (
     <div className="sc-widget" lang="ko">
@@ -100,7 +104,7 @@ export function SizeForm({ model, showExample, standalone = false }: { model: No
       {manual && <form id="manual-measurements" className="sc-manual" onSubmit={(event) => {
         event.preventDefault();
         const inputs: SearchInputs = Object.fromEntries(productMeasurementKeys.map((key) => [key, createSearchInput(values[key], "cm")]));
-        setSource("직접 입력한 바지 실측"); setResult(recommendEmbedSize(model.modelKey, inputs)); setMessage("");
+        setSelected(0); setSource("직접 입력한 바지 실측"); setResult(recommendEmbedSize(model.modelKey, inputs)); setMessage("");
       }}>
         <p className="sc-manual-hint">잘 맞는 바지의 실측을 최소 3개 입력하세요. 허리·엉덩이·허벅지·밑단은 단면입니다.</p>
         <div className="sc-fields">
@@ -115,19 +119,10 @@ export function SizeForm({ model, showExample, standalone = false }: { model: No
         {result?.status === "error" && <p className="sc-error" role="alert">3개 이상의 올바른 실측값을 입력해 주세요.</p>}
         {best && result?.status === "success" && <section className="sc-results">
           <p className="sc-muted">비교 기준: {source}</p>
-          <div className="sc-recommendation">
-            <div><p className="sc-label">실측 기준 추천 사이즈</p><p className="sc-size">{best.product.sizeLabel}</p></div>
-            <div className="sc-right"><p className="sc-score">{best.score}<span className="sc-label">점</span></p><p className="sc-muted">실측 유사도</p></div>
-          </div>
-          <div className="sc-table-wrap">
-            <table className="sc-table">
-              <caption className="sc-table-caption">부위별 비교 (cm)</caption>
-              <thead className="sc-table-head"><tr><th className="sc-left">부위</th><th className="sc-right">내 옷</th><th className="sc-right">상품</th><th className="sc-right">차이</th></tr></thead>
-              <tbody>{productMeasurementKeys.filter((key) => best.differences[key] !== undefined).map((key) => <tr className="sc-table-row" key={key}><th scope="row" className="sc-left">{labels[key]}</th><td className="sc-right">{result.measurementsCm[key]?.toFixed(1)}</td><td className="sc-right">{best.product.measurements[key].toFixed(1)}</td><td className="sc-right">{best.differences[key]! > 0 ? "+" : ""}{best.differences[key]!.toFixed(1)}</td></tr>)}</tbody>
-            </table>
-          </div>
-          <h3 className="sc-rank-heading">사이즈별 유사도</h3>
-          <ul className="sc-ranking">{result.results.map((item) => <li key={item.product.optionKey} className="sc-rank"><span>{item.product.sizeLabel}{item === best ? " · 추천" : ""}</span><span className="sc-numeric">{item.score}점</span></li>)}</ul>
+          <FitVisual match={best} reference={result.measurementsCm} recommended={selected===0}>
+            <FitSizeOptions matches={result.results} selected={selected} onSelect={setSelected}/>
+            {standalone&&best.product.sizeLabel&&<AddToCart key={best.product.optionKey} item={{kind:"demo",variantId:best.product.modelKey,sizeId:best.product.optionKey,brand:best.product.brand,name:best.product.name,sizeLabel:best.product.sizeLabel}}/>}
+          </FitVisual>
           <div className="sc-result-links"><a className="sc-link" href={`/my-fit/feedback?product=${encodeURIComponent(best.product.modelKey)}&size=${encodeURIComponent(best.product.optionKey)}`}>착용 결과 기록</a><button type="button" onClick={reset} className="sc-link">다시 비교</button></div>
         </section>}
       </div>

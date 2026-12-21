@@ -17,6 +17,7 @@ import {
   type ServerMatch, type ServerVariant,
 } from "../../lib/database/recommendation-client";
 import "../embed/size-check.css";
+import { AddToCart, FitSizeOptions, FitVisual } from "../components/fit-visual";
 import "./server-recommendations.css";
 
 const labels: Record<MeasurementKey,string> = {
@@ -185,18 +186,10 @@ export default function ServerComparison({ variant, standalone = true, example =
             </button>
           </li>)}</ul></>}
         {!variant&&<h3 className="sc-rank-heading">{best.product.brand} · {best.product.name}</h3>}
-        <div className="sc-recommendation">
-          <div><p className="sc-label">실측 기준 추천 사이즈</p><p className="sc-size">{best.product.sizeLabel}</p></div>
-          <div className="sc-right"><p className="sc-score">{best.score}<span className="sc-label">점</span></p><p className="sc-muted">실측 유사도</p></div>
-        </div>
-        <div className="sc-table-wrap"><table className="sc-table">
-          <caption className="sc-table-caption">부위별 비교 (cm)</caption>
-          <thead className="sc-table-head"><tr><th className="sc-left">부위</th><th className="sc-right">내 옷</th><th className="sc-right">상품</th><th className="sc-right">차이</th></tr></thead>
-          <tbody>{productMeasurementKeys.filter(key=>best.differences[key]!==undefined).map(key=><tr key={key} className="sc-table-row"><th scope="row" className="sc-left">{labels[key]}</th>
-            <td className="sc-right">{result.inputs[key]?.valueCm?.toFixed(1)}</td><td className="sc-right">{best.product.measurements[key].toFixed(1)}</td>
-            <td className="sc-right">{best.differences[key]!>0?"+":""}{best.differences[key]!.toFixed(1)}</td></tr>)}</tbody>
-        </table></div>
-        {variant&&<><h3 className="sc-rank-heading">사이즈별 유사도</h3><ul className="sc-ranking">{matches.map((match,index)=><li key={match.product.sizeId} className="sc-rank"><span>{match.product.sizeLabel}{index===0?" · 추천":""}</span><span>{match.score}점</span></li>)}</ul></>}
+        <FitVisual key={best.product.variantId} match={best} reference={Object.fromEntries(productMeasurementKeys.map(key=>[key,result.inputs[key]?.valueCm]))} recommended={!variant||selected===0}>
+          {variant&&<FitSizeOptions matches={matches} selected={selected} onSelect={setSelected}/>}
+          {standalone&&<AddToCart key={best.product.sizeId} item={{kind:"approved",variantId:best.product.variantId,sizeId:best.product.sizeId,brand:best.product.brand,name:best.product.name,sizeLabel:best.product.sizeLabel,color:best.product.color??undefined,url:best.product.productUrl,priceKrw:best.product.priceKrw}}/>}
+        </FitVisual>
         <div className="sc-result-links">
           {!variant&&<Link className="sc-link" href={"/size-check?variant="+encodeURIComponent(best.product.variantId)} onNavigate={()=>comparisonHandoff.stage(best.product.variantId,result.inputs,result.source,unit)}>이 상품 사이즈별 비교</Link>}
           {best.product.priceKrw!==undefined&&<p className="text-sm">판매자 등록 가격 {best.product.priceKrw.toLocaleString("ko-KR")}원 · {best.product.stockStatus==="in_stock"?"판매자 재고 있음 표시":"재고 확인 필요"}</p>}

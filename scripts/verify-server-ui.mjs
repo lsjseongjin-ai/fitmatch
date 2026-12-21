@@ -37,12 +37,27 @@ export async function verifyServerUi({baseUrl,variantId,browserDirectory,phase="
       await page.waitForLoadState("networkidle");
       const checked=await verify(page.getByRole("region",{name:"서버 사이즈 비교"}),"사이즈 비교");
       assert.deepEqual(checked,searched);
-      const ranking=await page.locator(".sc-rank:visible").allTextContents();
+      const ranking=await page.locator(".fv-size-grid button:visible").allTextContents();
       assert.ok(ranking.length>1);
+      const options=page.locator(".fv-size-grid button");
+      const alternate=await options.nth(1).locator("span").textContent();
+      await options.nth(1).click();
+      assert.equal(await page.locator(".sc-size").textContent(),alternate);
+      assert.equal(await options.nth(1).getAttribute("aria-pressed"),"true");
+      await page.getByRole("button",{name:alternate+" 사이즈 장바구니 담기",exact:true}).click();
+      await page.getByRole("link",{name:"장바구니 보기 →"}).click();
+      await page.waitForURL("**/cart");
+      await page.getByText("선택 사이즈", {exact:false}).waitFor();
+      assert.ok((await page.locator(".sc-matches").textContent()).includes(alternate));
+      await page.reload({waitUntil:"networkidle"});
+      await page.getByRole("button",{name:"삭제",exact:true}).click();
+      await page.getByText("담긴 상품이 없습니다.",{exact:false}).waitFor();
+      await open("/size-check?variant="+variantId);
+      await verify(page,"사이즈 비교");
       await page.getByRole("button",{name:"쇼핑몰 위젯 미리보기"}).click();
       const frame=page.frameLocator("iframe");
       assert.deepEqual(await verify(frame,"사이즈 비교"),searched);
-      assert.deepEqual(await frame.locator(".sc-rank").allTextContents(),ranking);
+      assert.deepEqual(await frame.locator(".fv-size-grid button").allTextContents(),ranking);
       // Old links retain public variant query parameters; a hard navigation
       // never recovers the previous private measurements from storage.
       await open("/size-check/server?variant="+variantId);

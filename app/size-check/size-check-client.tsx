@@ -24,7 +24,7 @@ export default function SizeCheckClient() {
     <header className="sc-header">
       <div className="sc-header-inner">
         <Link href="/" className="sc-logo">FITMATCH</Link>
-        <nav className="sc-nav"><Link href="/my-fit">MY FIT</Link><Link href="/demo/fit-search">상품 찾기</Link></nav>
+        <nav className="sc-nav"><Link href="/my-fit">MY FIT</Link><Link href="/cart">장바구니</Link><Link href="/demo/fit-search">상품 찾기</Link></nav>
       </div>
     </header>
     <div className="sc-main">
