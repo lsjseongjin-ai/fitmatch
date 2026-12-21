@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { verifyConsumerJourney } from "./verify-consumer-journey.mjs";
 
 export async function verifyServerUi({baseUrl,variantId,browserDirectory,phase="approved"}) {
   const require=createRequire(resolve(browserDirectory,"package.json"));
@@ -58,6 +59,7 @@ export async function verifyServerUi({baseUrl,variantId,browserDirectory,phase="
       // Legacy local widget remains independent of server mode.
       await page.locator(".sc-score").waitFor();
       assert.equal(await page.locator(".sc-size").textContent(),"27");
+      await verifyConsumerJourney({browser,baseUrl});
       console.log("PASS mobile Chromium server search, selected size check, sandboxed iframe, URL match and manual recovery");
     } else if(phase==="revoked"){
       await open("/embed?data=server&variant="+variantId);

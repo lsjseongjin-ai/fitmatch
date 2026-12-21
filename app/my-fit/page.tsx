@@ -130,6 +130,7 @@ export default function MyFitPage() {
           <p className="mt-1 text-sm text-gray-600">목록은 이 브라우저에 저장됩니다.</p>
           <Link href="/my-fit/profile" className="mt-4 inline-block rounded-lg border border-black px-4 py-2 text-sm font-semibold">내 핏 프로필 관리</Link>
           <Link href="/my-fit/import" className="ml-2 mt-4 inline-block rounded-lg bg-black px-4 py-2 text-sm font-semibold text-white">상품명 · URL · 사진 등록</Link>
+          <Link href="/fit-search/server" className="ml-2 mt-4 inline-block rounded-lg border border-black px-4 py-2 text-sm font-semibold">서버 맞춤 상품 검색</Link>
           <Link href="/my-fit/feedback" className="ml-2 mt-4 inline-block rounded-lg border border-black px-4 py-2 text-sm font-semibold">착용 기록</Link>
         </div>
 

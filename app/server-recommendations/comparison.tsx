@@ -55,6 +55,12 @@ export default function ServerComparison({ variant, standalone = true, example =
       try { saved=confirmedReferences(window.localStorage.getItem(fitReferencesKey)); } catch {/* storage unavailable */}
       const choices=[...(saved??[]),...(snapshot.status==="ready"?wardrobeReferences(snapshot.entries):[])];
       setReferences(choices);
+      if (choices.length===1 && snapshot.status==="ready" && saved!==null) {
+        const item=choices[0];
+        setReferences(null);
+        setReference(item.inputs,item.label+(item.kind==="demo"?" · 예시 실측":" · 확인된 실측"));
+        return;
+      }
       setReferenceNote(snapshot.status!=="ready"||saved===null ? "일부 저장 데이터를 읽을 수 없습니다." :
         choices.length ? "비교할 옷을 선택해 주세요." : "비교 가능한 옷이 없습니다. 예시 또는 직접 입력을 이용해 주세요.");
     } catch { setReferences([]);setReferenceNote("이 브라우저에서 옷장을 읽을 수 없습니다."); }

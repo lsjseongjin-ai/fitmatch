@@ -8,6 +8,8 @@ on:
       - 'scripts/verify-supabase-auth.mjs'
       - 'scripts/verify-recommendation-api.mjs'
       - 'scripts/verify-server-ui.mjs'
+      - 'scripts/verify-consumer-journey.mjs'
+      - 'app/my-fit/**'
       - 'app/server-recommendations/**'
       - 'app/fit-search/**'
       - 'app/fit-search-client.tsx'
