@@ -139,3 +139,27 @@ test("commercial metadata preserves fit score and rejects inconsistent or sold-o
     assert.deepEqual(await runRecommendation(size,async()=>[{...offers[0],...changed},...offers.slice(1)]),{status:"error",reason:"catalog_unavailable"});
   }
 });
+
+test("reference returns only the chosen published option without scoring or internal records",async()=>{
+  const sizeId=rows[6].size_id;
+  const result=await runRecommendation({mode:"reference",variantId:variant,sizeId},async id=>{
+    assert.equal(id,variant);return rows;
+  });
+  if(result.status!=="success"||result.mode!=="reference")assert.fail();
+  assert.equal(result.product.sizeId,sizeId);
+  assert.deepEqual(result.product.measurements,model.options[1].measurements);
+  assert.equal("measurementSetId" in result.product,false);
+  assert.equal("score" in result,false);
+});
+test("reference fails on invalid, removed, mismatched or unapproved sizes",async()=>{
+  const query={mode:"reference",variantId:variant,sizeId:rows[0].size_id};
+  for(const payload of [{...query,sizeId:undefined},{...query,variantId:"bad"},{...query,query:"private"},{...query,measurementsCm:reference}]){
+    assert.equal(parseRecommendationRequest(payload),"invalid_request");
+  }
+  for(const loader of [async()=>[],async()=>rows.slice(6)]){
+    assert.deepEqual(await runRecommendation(query,loader),{status:"error",reason:"unknown_product"});
+  }
+  for(const loader of [async()=>rows.slice(1),async()=>rows.map(r=>({...r,reuse_permission:"denied"})),async()=>rows.map(r=>({...r,variant_id:missing}))]){
+    assert.deepEqual(await runRecommendation(query,loader),{status:"error",reason:"catalog_unavailable"});
+  }
+});

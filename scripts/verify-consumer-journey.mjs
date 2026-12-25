@@ -117,6 +117,7 @@ export async function verifyConsumerJourney({browser,baseUrl}) {
   intake.setDefaultTimeout(15000);
   try{
     await intake.goto(baseUrl+"/my-fit/import",{waitUntil:"networkidle"});
+    await intake.getByRole("button",{name:"예시 URL 체험"}).click();
     await intake.getByRole("button",{name:"예시 URL 입력"}).click();
     await intake.getByRole("button",{name:"상품 찾기"}).click();
     await intake.getByLabel("구매 사이즈").selectOption({label:"27"});
@@ -147,4 +148,57 @@ export async function verifyConsumerJourney({browser,baseUrl}) {
     await score(intake);
     console.log("PASS confirmed table correction, demo save blocked, confirmed reference saved/restored, activated profile and server recommendation");
   }finally{await intake.close();}
+}
+
+export async function verifyCatalogReference({browser,baseUrl}) {
+  const page=await browser.newPage({viewport:{width:390,height:844}});
+  page.setDefaultTimeout(10000);
+  const requests=[];
+  page.on("request",req=>{if(req.url().endsWith("/api/recommendations")&&req.method()==="POST")requests.push(req.postDataJSON());});
+  try{
+    await page.goto(baseUrl+"/my-fit/import",{waitUntil:"networkidle"});
+    const query=page.getByLabel("브랜드·상품명 또는 상품 URL",{exact:true});
+    const find=page.getByRole("button",{name:"상품 찾기",exact:true});
+    const option=page.getByRole("combobox",{name:"구매 사이즈"});
+    const save=page.getByRole("button",{name:"이 옷이 잘 맞아요 · 옷장에 저장"});
+    await query.fill("https://example.invalid/missing");
+    await find.click();
+    await page.getByText(/일치하는 상품이 없어요/).waitFor();
+    await query.fill("Basic Straight Denim");
+    await find.click();
+    await option.selectOption({label:"27"});
+    await save.waitFor();
+    assert.equal(await page.locator("dl dd").count(),6);
+    // A removed option must not be persisted from an earlier preview.
+    await page.route("**/api/recommendations",route=>route.fulfill({status:404,json:{status:"error",reason:"unknown_product"}}),{times:1});
+    await save.click();
+    await page.getByText(/저장하지 않았어요/).waitFor();
+    assert.equal(await page.evaluate(()=>localStorage.getItem("fitmatch-confirmed-references:v1")),null);
+    await query.fill("https://example.invalid/denim");
+    await find.click();
+    await option.selectOption({label:"27"});
+    await save.click();
+    await page.getByText(/이 브라우저의 옷장에 추가/).waitFor();
+    await save.click();
+    await page.getByText(/이미 등록한 사이즈/).waitFor();
+    const rows=await page.evaluate(()=>JSON.parse(localStorage.getItem("fitmatch-confirmed-references:v1")));
+    assert.equal(rows.length,1);
+    assert.equal(rows[0].sizeLabel,"27");
+    assert.equal(rows[0].measurementsCm.waist,35);
+    assert.equal(rows[0].sourceUrl,"https://example.invalid/denim");
+    assert.ok(requests.some(body=>body.mode==="reference"));
+    for(const body of requests)assert.deepEqual(Object.keys(body).sort(),body.mode==="catalog"?["mode"]:["mode","sizeId","variantId"]);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    await page.reload({waitUntil:"networkidle"});
+    await page.getByRole("button",{name:"불러오기",exact:true}).click();
+    await page.getByRole("button",{name:"검색 기준으로 사용"}).click();
+    await navigate(page,"맞춤 상품 검색 →","/fit-search");
+    for(const name of ["MY FIT 옷장에서 선택","저장된 핏 불러오기"]){
+      await page.getByRole("button",{name,exact:true}).click();
+      assert.equal(await page.getByLabel("허리 단면 (cm)").inputValue(),"35");
+      await page.getByRole("button",{name:"맞춤 상품 찾기",exact:true}).click();
+      await page.getByText("기준 옷 외에 비교할 상품이 없어요.").waitFor();
+    }
+    console.log("PASS approved catalog reference lookup, revocation, deduplication, restore and self-exclusion");
+  } finally {await page.close();}
 }

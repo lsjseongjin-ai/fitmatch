@@ -24,7 +24,7 @@ export function confirmedReferences(raw: string | null) {
       const value = entry.measurementsCm[key];
       return value === undefined ? [] : [[key, createSearchInput(String(value), "cm")]];
     }));
-    return { id: `confirmed:${index}:${entry.id}`, kind: "confirmed" as const, label: `${entry.name} · ${entry.sizeLabel}`, inputs };
+    return { id: `confirmed:${index}:${entry.id}`, kind: "confirmed" as const, variantId:entry.variantId, label: `${entry.name} · ${entry.sizeLabel}`, inputs };
   });
 }
 

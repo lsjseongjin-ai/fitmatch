@@ -16,6 +16,7 @@ const knownKeys = (value: Record<string, unknown>, allowed: readonly string[]) =
   Object.keys(value).every(key => allowed.includes(key));
 
 type RecommendationRequest =
+  | { mode: "reference"; variantId: string; sizeId: string }
   | { mode: "catalog"; variantId?: string }
   | { mode: "search"; inputs: SearchInputs; excludedVariantId?: string }
   | { mode: "size_check"; inputs: SearchInputs; variantId: string };
@@ -23,6 +24,11 @@ type InputError = "invalid_request" | "invalid_measurement" | "insufficient_meas
 
 export function parseRecommendationRequest(value: unknown): RecommendationRequest | InputError {
   if (!record(value)) return "invalid_request";
+  if (value.mode === "reference") {
+    if (!knownKeys(value, ["mode","variantId","sizeId"]) || !isUuid(value.variantId) || !isUuid(value.sizeId))
+      return "invalid_request";
+    return { mode:"reference", variantId:value.variantId.toLowerCase(), sizeId:value.sizeId.toLowerCase() };
+  }
   if (value.mode === "catalog") {
     if (!knownKeys(value, ["mode", "variantId"]) || (value.variantId !== undefined && !isUuid(value.variantId))) return "invalid_request";
     return { mode: "catalog", ...(isUuid(value.variantId) ? { variantId: value.variantId.toLowerCase() } : {}) };
@@ -88,6 +94,11 @@ export async function runRecommendation(value: unknown, read: RecommendationRead
     const candidates = buildPublishedPantsCandidates(rows);
     if (candidates.length !== new Set(rows.map(row => row.size_id)).size)
       return { status: "error", reason: "catalog_unavailable" } as const;
+    if (parsed.mode === "reference") {
+      const candidate = candidates.find(item => item.variantId === parsed.variantId && item.sizeId === parsed.sizeId);
+      if (!candidate) return { status:"error", reason:"unknown_product" } as const;
+      return { status:"success", mode:"reference", product:publicCandidate(candidate) } as const;
+    }
     if (parsed.mode === "catalog") {
       const variants = new Map<string, { productId: string; variantId: string; name: string; brand: string;
         color: string | null; season: string | null; productUrls: string[]; sizes: { sizeId: string; sizeLabel: string }[] }>();

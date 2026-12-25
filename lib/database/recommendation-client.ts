@@ -134,3 +134,30 @@ export function matchServerCatalog(variants: readonly ServerVariant[], raw: stri
     return words.every(word => haystack.includes(word));
   });
 }
+
+// The customer selects a published option. Never send the original search
+// text, a pasted URL, or placeholder measurements to look up its dimensions.
+export async function fetchReferenceSize(
+  variant: ServerVariant, sizeId: string, signal?: AbortSignal,
+): Promise<{status:"success"; product:ServerCandidate} | Failure> {
+  const options = variant.sizes.filter(option => option.sizeId === sizeId);
+  if (!isServerVariantId(variant.variantId) || !isServerVariantId(sizeId) || options.length !== 1 ||
+      variant.sizes.filter(option => normalizeLabel(option.sizeLabel) === normalizeLabel(options[0].sizeLabel)).length !== 1)
+    return {status:"error",reason:"invalid_request"};
+  const value = await request({mode:"reference",variantId:variant.variantId,sizeId}, signal);
+  if (!record(value) || value.status !== "success" || value.mode !== "reference" || !record(value.product))
+    return failure(value);
+  const p = value.product;
+  const measurements = p.measurements;
+  if (p.productId !== variant.productId || p.variantId !== variant.variantId || p.sizeId !== sizeId ||
+      p.name !== variant.name || p.brand !== variant.brand || p.color !== variant.color || p.season !== variant.season ||
+      p.sizeLabel !== options[0].sizeLabel || !text(p.productUrl) || publicProductUrl(p.productUrl) !== p.productUrl ||
+      !variant.productUrls.includes(p.productUrl) || !record(measurements) ||
+      Object.keys(measurements).length !== productMeasurementKeys.length ||
+      !productMeasurementKeys.every(key => bounded(measurements[key]))) return unavailable();
+  return {status:"success",product:{
+    productId:variant.productId,variantId:variant.variantId,sizeId,name:variant.name,brand:variant.brand,
+    color:variant.color,season:variant.season,sizeLabel:options[0].sizeLabel,productUrl:p.productUrl,
+    measurements:measurements as ServerCandidate["measurements"],
+  }};
+}

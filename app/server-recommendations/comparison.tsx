@@ -35,6 +35,7 @@ export default function ServerComparison({ variant, standalone = true, example =
 }) {
   const [inputs,setInputs] = useState<SearchInputs>(example ? demoInputs : {});
   const [source,setSource] = useState(example ? exampleLabel : "");
+  const [referenceVariant,setReferenceVariant]=useState<string>();
   const [unit,setUnit] = useState<SearchUnit>("cm");
   const [handoffApplied,setHandoffApplied] = useState(false);
   const [references,setReferences] = useState<FitChoice[] | null>(null);
@@ -66,10 +67,10 @@ export default function ServerComparison({ variant, standalone = true, example =
   function cancelAccount(){accountPending.current?.abort();accountPending.current=null;}
   function invalidate() {
     cancelAccount();pending.current?.abort(); pending.current=null;
-    comparisonHandoff.clear();setHandoffApplied(false);setResult({status:"idle"}); setSelected(0);
+    setReferenceVariant(undefined);comparisonHandoff.clear();setHandoffApplied(false);setResult({status:"idle"}); setSelected(0);
   }
-  function setReference(next: SearchInputs,label:string) {
-    invalidate();setInputs(next);setSource(label);setReferenceNote("");
+  function setReference(next: SearchInputs,label:string,variantId?:string) {
+    invalidate();setReferenceVariant(variantId);setInputs(next);setSource(label);setReferenceNote("");
   }
   function loadWardrobe() {
     cancelAccount();
@@ -84,7 +85,7 @@ export default function ServerComparison({ variant, standalone = true, example =
       if (choices.length===1 && snapshot.status==="ready" && saved!==null) {
         const item=choices[0];
         setReferences(null);
-        setReference(item.inputs,item.label+(item.kind==="demo"?" · 예시 실측":" · 확인된 실측"));
+        setReference(item.inputs,item.label+(item.kind==="demo"?" · 예시 실측":" · 확인된 실측"),item.kind==="confirmed"?item.variantId:undefined);
         return;
       }
       setReferenceNote(snapshot.status!=="ready"||saved===null ? "일부 저장 데이터를 읽을 수 없습니다." :
@@ -94,9 +95,10 @@ export default function ServerComparison({ variant, standalone = true, example =
   function loadProfile() {
     cancelAccount();
     try {
-      const profile=profileSearchInputs(readFitProfile(window.localStorage));
+      const savedProfile=readFitProfile(window.localStorage);
+      const profile=profileSearchInputs(savedProfile);
       if (!profile) {setReferenceNote("확인된 의류 실측 프로필이 없습니다.");return;}
-      setReference(profile,"저장된 핏 프로필 · 확인된 의류 실측");
+      setReference(profile,"저장된 핏 프로필 · 확인된 의류 실측",savedProfile?.variantId);
     } catch {setReferenceNote("이 브라우저에서 프로필을 읽을 수 없습니다.");}
   }
   async function loadAccount(){
@@ -119,7 +121,7 @@ export default function ServerComparison({ variant, standalone = true, example =
     const response=await fetchServerMatches(snapshot,variant?.variantId,controller.signal);
     if (controller.signal.aborted || pending.current!==controller) return;
     pending.current=null;
-    setResult(response.status==="success"?{status:"success",matches:response.results,inputs:snapshot,source:label}:
+    setResult(response.status==="success"?{status:"success",matches:variant?response.results:response.results.filter(match=>match.product.variantId!==referenceVariant),inputs:snapshot,source:label}:
       {status:"error",message:serverErrors[response.reason]});
   }
   function reset() {
@@ -144,7 +146,7 @@ export default function ServerComparison({ variant, standalone = true, example =
       <button type="button" className="sc-button" onClick={reset}>직접 입력 / 초기화</button>
     </div>
     {references && references.length>0 && <div className="sc-references">
-      {references.map(item=><button className="sc-reference" type="button" key={item.id} onClick={()=>setReference(item.inputs,item.label+(item.kind==="demo"?" · 예시 실측":" · 확인된 실측"))}>
+      {references.map(item=><button className="sc-reference" type="button" key={item.id} onClick={()=>setReference(item.inputs,item.label+(item.kind==="demo"?" · 예시 실측":" · 확인된 실측"),item.kind==="confirmed"?item.variantId:undefined)}>
         {item.label}<span className="sc-muted">{item.kind==="demo"?"예시 실측":"확인된 실측"}</span>
       </button>)}
     </div>}
@@ -175,7 +177,7 @@ export default function ServerComparison({ variant, standalone = true, example =
     <div aria-live="polite">
       {result.status==="loading"&&<p className="sc-message" role="status">승인된 서버 상품을 비교하고 있습니다.</p>}
       {result.status==="error"&&<div className="sc-message" role="alert">{result.message}<button className="sc-block-link" type="button" onClick={()=>void compare()}>다시 시도</button></div>}
-      {result.status==="success"&&!matches.length&&<p className="sc-message" role="status">현재 비교 가능한 게시 상품이 없습니다.</p>}
+      {result.status==="success"&&!matches.length&&<p className="sc-message" role="status">{!variant&&referenceVariant?"기준 옷 외에 비교할 상품이 없어요.":"현재 비교 가능한 게시 상품이 없습니다."}</p>}
       {result.status==="success"&&best&&<div className="sc-results">
         <p className="sc-muted">비교 기준: {result.source}</p>
         {!variant&&<><h3 className="sc-match-heading">맞춤 상품 {matches.length}개</h3>

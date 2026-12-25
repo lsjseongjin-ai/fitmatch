@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createSearchInput } from "../product-search";
-import { fetchServerCatalog, fetchServerMatches, matchServerCatalog, measurementsForServer, type ServerVariant } from "./recommendation-client";
+import { fetchReferenceSize, fetchServerCatalog, fetchServerMatches, matchServerCatalog, measurementsForServer, type ServerVariant } from "./recommendation-client";
 const id="10000000-0000-0000-0000-000000000001", productId="20000000-0000-0000-0000-000000000001", sizeId="30000000-0000-0000-0000-000000000001";
 const url="https://example.invalid/denim";
 const variant:ServerVariant={variantId:id,productId,name:"Basic Straight Denim",brand:"Demo Store",color:"blue",season:null,productUrls:[url],sizes:[{sizeId,sizeLabel:"27"}]};
@@ -52,4 +52,25 @@ test("invalid IDs and incomplete measurements never make a request",async t=>{
   assert.deepEqual(await fetchServerMatches({}),{status:"error",reason:"insufficient_measurements"});
   assert.deepEqual(await fetchServerMatches({...inputs,waist:createSearchInput("301","cm")}),{status:"error",reason:"invalid_measurement"});
   assert.equal(mock.mock.callCount(),0);
+});
+
+test("reference sends public IDs only and validates identity, measurements and URL",async t=>{
+  let reply:unknown=product;
+  const mock=t.mock.method(globalThis,"fetch",async (_url:unknown,init:RequestInit)=>{
+    assert.deepEqual(JSON.parse(String(init.body)),{mode:"reference",variantId:id,sizeId});
+    assert.equal(init.credentials,"omit");
+    return json({status:"success",mode:"reference",product:reply});
+  });
+  const data=await fetchReferenceSize(variant,sizeId);
+  if(data.status!=="success")assert.fail();
+  assert.deepEqual(data.product.measurements,product.measurements);
+  for(const patch of [{sizeId:id},{variantId:sizeId},{color:"red"},{sizeLabel:"28"},{productUrl:url+"/other"},
+    {measurements:cm},{measurements:{...product.measurements,waist:0}},{measurements:{...product.measurements,extra:1}}]){
+    reply={...product,...patch};
+    assert.equal((await fetchReferenceSize(variant,sizeId)).status,"error");
+  }
+  const count=mock.mock.callCount();
+  assert.equal((await fetchReferenceSize({...variant,sizes:[...variant.sizes,{sizeId:id,sizeLabel:"27"}]},sizeId)).status,"error");
+  assert.equal((await fetchReferenceSize(variant,id)).status,"error");
+  assert.equal(mock.mock.callCount(),count);
 });
