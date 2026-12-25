@@ -1,3 +1,4 @@
+import { presentationFields, type CatalogPresentation } from "./catalog-presentation";
 import { createSearchInput, type SearchInputs } from "../product-search";
 import { productMeasurementKeys, type MeasurementKey } from "../product-storage";
 import {
@@ -76,7 +77,7 @@ function validRow(row: unknown): row is RecommendationRow {
 // Public response omits internal verification/source records and credential data.
 function publicCandidate(candidate: PublishedPantsCandidate) {
   const { productId, variantId, sizeId, name, brand, sizeLabel, color, season, productUrl, measurements } = candidate;
-  return { productId, variantId, sizeId, name, brand, sizeLabel, color, season, productUrl, measurements, ...(candidate.priceKrw!==undefined?{priceKrw:candidate.priceKrw,stockStatus:candidate.stockStatus}:{}) };
+  return { ...presentationFields(candidate),productId, variantId, sizeId, name, brand, sizeLabel, color, season, productUrl, measurements, ...(candidate.priceKrw!==undefined?{priceKrw:candidate.priceKrw,stockStatus:candidate.stockStatus}:{}) };
 }
 
 export async function runRecommendation(value: unknown, read: RecommendationReader) {
@@ -94,24 +95,31 @@ export async function runRecommendation(value: unknown, read: RecommendationRead
     const candidates = buildPublishedPantsCandidates(rows);
     if (candidates.length !== new Set(rows.map(row => row.size_id)).size)
       return { status: "error", reason: "catalog_unavailable" } as const;
+    const presentations=new Map<string,string>();
+    for(const candidate of candidates){
+      const meta=JSON.stringify(presentationFields(candidate));
+      if(presentations.has(candidate.variantId)&&presentations.get(candidate.variantId)!==meta)return {status:"error",reason:"catalog_unavailable"} as const;
+      presentations.set(candidate.variantId,meta);
+    }
     if (parsed.mode === "reference") {
       const candidate = candidates.find(item => item.variantId === parsed.variantId && item.sizeId === parsed.sizeId);
       if (!candidate) return { status:"error", reason:"unknown_product" } as const;
       return { status:"success", mode:"reference", product:publicCandidate(candidate) } as const;
     }
     if (parsed.mode === "catalog") {
-      const variants = new Map<string, { productId: string; variantId: string; name: string; brand: string;
+      const variants = new Map<string, CatalogPresentation & { productId: string; variantId: string; name: string; brand: string;
         color: string | null; season: string | null; productUrls: string[]; sizes: { sizeId: string; sizeLabel: string }[] }>();
       for (const candidate of candidates) {
         const existing = variants.get(candidate.variantId);
         const size = { sizeId: candidate.sizeId, sizeLabel: candidate.sizeLabel };
         if (existing) {
+          if(existing.audience!==candidate.audience||existing.pantsType!==candidate.pantsType||existing.imageAvailable!==candidate.imageAvailable)return {status:"error",reason:"catalog_unavailable"} as const;
           existing.sizes.push(size);
           if (!existing.productUrls.includes(candidate.productUrl)) existing.productUrls.push(candidate.productUrl);
         }
         else {
           const { productId, variantId, name, brand, color, season } = candidate;
-          variants.set(variantId, { productId, variantId, name, brand, color, season, productUrls: [candidate.productUrl], sizes: [size] });
+          variants.set(variantId, { ...presentationFields(candidate),productId, variantId, name, brand, color, season, productUrls: [candidate.productUrl], sizes: [size] });
         }
       }
       return { status: "success", mode: "catalog", variants: [...variants.values()] } as const;

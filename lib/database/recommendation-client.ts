@@ -1,5 +1,6 @@
 // Browser-safe API adapter. Sends only normalized garment measurements and selected
 // public variant identifiers; does not send wardrobe identity, body data or cookies.
+import { validPresentation, presentationFields, type CatalogPresentation } from "./catalog-presentation";
 import { shopLink } from "../fit-intake/shop-link";
 import { lookupProductUrl, matchesProductUrl, publicProductUrl } from "../catalog/public-product-url";
 export { publicProductUrl } from "../catalog/public-product-url";
@@ -8,12 +9,12 @@ import { productMeasurementKeys, type MeasurementKey } from "../product-storage"
 import type { SearchInputs } from "../product-search";
 
 type Cm = Partial<Record<MeasurementKey, number>>;
-export type ServerVariant = {
+export type ServerVariant = CatalogPresentation & {
   productId: string; variantId: string; name: string; brand: string;
   color: string | null; season: string | null; productUrls: string[];
   sizes: { sizeId: string; sizeLabel: string }[];
 };
-export type ServerCandidate = {
+export type ServerCandidate = CatalogPresentation & {
   productId: string; variantId: string; sizeId: string; name: string; brand: string;
   color: string | null; season: string | null; productUrl: string; sizeLabel: string;
   measurements: Record<MeasurementKey, number>; priceKrw?:number; stockStatus?:"unknown"|"in_stock";
@@ -50,7 +51,7 @@ export function measurementsForServer(inputs: SearchInputs): Cm | Failure {
 }
 
 function common(value: Record<string, unknown>) {
-  return isServerVariantId(value.productId) && isServerVariantId(value.variantId) && text(value.name) && text(value.brand) &&
+  return validPresentation(value)&&isServerVariantId(value.productId) && isServerVariantId(value.variantId) && text(value.name) && text(value.brand) &&
     (value.color === null || typeof value.color === "string") && (value.season === null || typeof value.season === "string");
 }
 
@@ -148,14 +149,14 @@ export async function fetchReferenceSize(
     return failure(value);
   const p = value.product;
   const measurements = p.measurements;
-  if (p.productId !== variant.productId || p.variantId !== variant.variantId || p.sizeId !== sizeId ||
+  if (!validPresentation(p)||p.audience!==variant.audience||p.pantsType!==variant.pantsType||p.imageAvailable!==variant.imageAvailable||p.productId !== variant.productId || p.variantId !== variant.variantId || p.sizeId !== sizeId ||
       p.name !== variant.name || p.brand !== variant.brand || p.color !== variant.color || p.season !== variant.season ||
       p.sizeLabel !== options[0].sizeLabel || !text(p.productUrl) || publicProductUrl(p.productUrl) !== p.productUrl ||
       !variant.productUrls.includes(p.productUrl) || !record(measurements) ||
       Object.keys(measurements).length !== productMeasurementKeys.length ||
       !productMeasurementKeys.every(key => bounded(measurements[key]))) return unavailable();
   return {status:"success",product:{
-    productId:variant.productId,variantId:variant.variantId,sizeId,name:variant.name,brand:variant.brand,
+    ...presentationFields(variant),productId:variant.productId,variantId:variant.variantId,sizeId,name:variant.name,brand:variant.brand,
     color:variant.color,season:variant.season,sizeLabel:options[0].sizeLabel,productUrl:p.productUrl,
     measurements:measurements as ServerCandidate["measurements"],
   }};

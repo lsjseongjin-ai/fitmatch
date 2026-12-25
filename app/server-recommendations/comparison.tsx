@@ -17,6 +17,9 @@ import {
   type ServerMatch, type ServerVariant,
 } from "../../lib/database/recommendation-client";
 import "../embed/size-check.css";
+import { audiences, pantsTypes } from "../../lib/pants/attributes";
+import { allCatalogFilters, filterCatalogMatches, type CatalogFilters } from "../../lib/database/catalog-presentation";
+import ProductCard, { ProductThumbnail } from "./product-card";
 import { AddToCart, FitSizeOptions, FitVisual } from "../components/fit-visual";
 import "./server-recommendations.css";
 
@@ -42,6 +45,7 @@ export default function ServerComparison({ variant, standalone = true, example =
   const [referenceNote,setReferenceNote] = useState("");
   const [result,setResult] = useState<ResultState>({status:"idle"});
   const [selected,setSelected] = useState(0);
+  const [filters,setFilters]=useState<CatalogFilters>(allCatalogFilters);
   const pending = useRef<AbortController | null>(null);
   const accountPending = useRef<AbortController | null>(null);
 
@@ -127,12 +131,16 @@ export default function ServerComparison({ variant, standalone = true, example =
   function reset() {
     invalidate();setInputs({});setSource("");setReferences(null);setReferenceNote("");
   }
-  const matches=result.status==="success"?result.matches:[];
+  const allMatches=result.status==="success"?result.matches:[];
+  const matches=variant?allMatches:filterCatalogMatches(allMatches,filters);
+  function updateFilters(next:CatalogFilters){setFilters(next);setSelected(0);}
+
   const best=matches[selected];
   return <section className="sc-widget sr-comparison" aria-label={variant?"서버 사이즈 비교":"서버 맞춤 상품 검색"}>
     <header className="sc-widget-header">
       <p className="sc-meta">FITMATCH · 서버 카탈로그</p>
       <h2 className="sc-title">{variant ? "나에게 맞는 사이즈 찾기" : "내 핏과 가까운 상품 찾기"}</h2>
+      {variant && variant.imageAvailable&&<div className="sr-variant-photo"><ProductThumbnail key={variant.variantId} variantId={variant.variantId} available={variant.imageAvailable} name={variant.name}/></div>}
       {variant && <p className="sc-product">{variant.brand} · {variant.name}{variant.color ? " · " + variant.color : ""}{variant.season ? " · " + variant.season : ""}</p>}
     </header>
     <p className="sc-prompt">잘 맞는 내 바지를 기준으로 선택하세요.</p>
@@ -177,16 +185,21 @@ export default function ServerComparison({ variant, standalone = true, example =
     <div aria-live="polite">
       {result.status==="loading"&&<p className="sc-message" role="status">승인된 서버 상품을 비교하고 있습니다.</p>}
       {result.status==="error"&&<div className="sc-message" role="alert">{result.message}<button className="sc-block-link" type="button" onClick={()=>void compare()}>다시 시도</button></div>}
-      {result.status==="success"&&!matches.length&&<p className="sc-message" role="status">{!variant&&referenceVariant?"기준 옷 외에 비교할 상품이 없어요.":"현재 비교 가능한 게시 상품이 없습니다."}</p>}
-      {result.status==="success"&&best&&<div className="sc-results">
+      {result.status==="success"&&!allMatches.length&&<p className="sc-message" role="status">{!variant&&referenceVariant?"기준 옷 외에 비교할 상품이 없어요.":"현재 비교 가능한 게시 상품이 없습니다."}</p>}
+      {result.status==="success"&&!variant&&allMatches.length>0&&<section className="sc-results" aria-label="맞춤 상품 목록">
         <p className="sc-muted">비교 기준: {result.source}</p>
-        {!variant&&<><h3 className="sc-match-heading">맞춤 상품 {matches.length}개</h3>
-          <ul className="sr-match-list">{matches.map((match,index)=><li key={match.product.variantId}>
-            <button type="button" className="sc-match" aria-pressed={selected===index} onClick={()=>setSelected(index)}>
-              <span className="sc-match-name"><span className="sc-meta">{match.product.brand}</span><strong className="sc-match-title">{match.product.name}</strong><span className="sc-meta">{match.product.color??""} {match.product.season??""}</span></span>
-              <span className="sr-result-count"><strong>{match.product.sizeLabel}</strong><span>{match.score}점</span></span>
-            </button>
-          </li>)}</ul></>}
+        <div className="sr-filters">
+          <label>상품 대상<select value={filters.audience} onChange={e=>updateFilters({...filters,audience:e.target.value as CatalogFilters["audience"]})}><option value="all">전체</option>{Object.entries(audiences).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+          <label>바지 종류<select value={filters.pantsType} onChange={e=>updateFilters({...filters,pantsType:e.target.value as CatalogFilters["pantsType"]})}><option value="all">전체</option>{Object.entries(pantsTypes).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+          <button type="button" className="sc-button" onClick={()=>updateFilters(allCatalogFilters)}>필터 초기화</button>
+        </div>
+        <div className="sr-result-header"><h3 className="sc-match-heading">맞춤 상품 {matches.length}개</h3><span className="sc-meta">실측 유사도순</span></div>
+        {!matches.length?<p role="status" className="sc-message">선택한 분류의 상품이 없습니다. 다른 분류를 선택해 주세요.</p>:
+          <ul className="sr-product-grid">{matches.map((match,index)=><li key={match.product.variantId}><ProductCard match={match} selected={selected===index} onSelect={()=>setSelected(index)}/></li>)}</ul>}
+        {matches.length>0&&<p className="sc-muted">분류 미등록 상품은 전체 선택 시 표시됩니다.</p>}
+      </section>}
+      {result.status==="success"&&best&&<div className="sc-results">
+        {variant&&<p className="sc-muted">비교 기준: {result.source}</p>}
         {!variant&&<h3 className="sc-rank-heading">{best.product.brand} · {best.product.name}</h3>}
         <FitVisual key={best.product.variantId} match={best} reference={Object.fromEntries(productMeasurementKeys.map(key=>[key,result.inputs[key]?.valueCm]))} recommended={!variant||selected===0}>
           {variant&&<FitSizeOptions matches={matches} selected={selected} onSelect={setSelected}/>}

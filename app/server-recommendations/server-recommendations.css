@@ -13,3 +13,23 @@
 .sr-preview {padding:16px;background:white;border:1px solid #deded9;border-radius:7px;}
 .sr-code {font-size:11px;white-space:pre-wrap;overflow-wrap:anywhere;background:#f0f1ee;padding:10px;margin-top:10px;}
 @media(max-width:460px){.sr-preview-frame{height:1160px;}}
+.sr-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;gap:8px;align-items:end;margin:14px 0;}
+.sr-filters label{font-size:12px;min-width:0;font-weight:600;}
+.sr-filters select{display:block;width:100%;min-width:0;margin-top:4px;border:1px solid #cfd0ca;border-radius:5px;background:white;font-size:14px;padding:9px 6px;}
+.sr-filters .sc-button{padding:9px 8px;white-space:nowrap;}
+.sr-result-header{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-block:14px 9px;}
+.sr-product-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;list-style:none;padding:0;margin:0 0 10px;}
+.sr-product-card{display:flex;flex-direction:column;width:100%;height:100%;min-width:0;text-align:left;border:1px solid #deded9;border-radius:7px;overflow:hidden;background:#fff;}
+.sr-product-card[aria-pressed=true]{border-color:#20201f;box-shadow:inset 0 0 0 1px #20201f;}
+.sr-product-photo{display:grid;place-items:center;width:100%;aspect-ratio:5/4;background:#f1f1ee;overflow:hidden;}
+.sr-product-photo img{display:block;width:100%;height:100%;object-fit:contain;}
+.sr-photo-empty{font-size:11px;color:#74756e;}
+.sr-card-content{display:flex;flex:1;flex-direction:column;gap:3px;padding:10px;width:100%;min-width:0;}
+.sr-card-name{display:block;font-size:14px;line-height:1.35;}
+.sr-card-price{font-size:13px;font-weight:650;}
+.sr-card-fit{display:flex;align-items:baseline;justify-content:space-between;gap:4px;flex-wrap:wrap;border-top:1px solid #ebebe7;margin-top:auto;padding-top:6px;font-size:12px;}
+.sr-card-fit strong{font-size:15px;}
+.sr-card-score{color:#176447;white-space:nowrap;}
+.sr-card-score strong{font-size:20px;letter-spacing:-.04em;}
+.sr-variant-photo{max-width:135px;margin-top:8px;border-radius:5px;overflow:hidden;}
+@media(max-width:460px){.sr-filters{grid-template-columns:repeat(2,minmax(0,1fr));}.sr-filters .sc-button{grid-column:1/-1;justify-self:end;}.sr-product-grid{gap:7px;}.sr-card-content{padding:8px;}}

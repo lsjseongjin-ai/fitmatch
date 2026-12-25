@@ -19,13 +19,13 @@ function getPool(): Pool {
   return pool;
 }
 
-export const readRecommendationRows: RecommendationReader = async variantId => {
+async function approvedQuery(sql:string,variantId:string|null) {
   const client = await getPool().connect();
   let discard = false;
   try {
     await client.query("begin read only");
     await client.query("set local role fitmatch_recommendation_reader");
-    const { rows } = await client.query(recommendationSql, [variantId]);
+    const { rows } = await client.query(sql, [variantId]);
     await client.query("commit");
     return rows;
   } catch {
@@ -35,4 +35,10 @@ export const readRecommendationRows: RecommendationReader = async variantId => {
   } finally {
     client.release(discard);
   }
-};
+}
+
+export const readRecommendationRows:RecommendationReader=variantId=>approvedQuery(recommendationSql,variantId);
+export async function readProductImage(variantId:string):Promise<unknown>{
+  const rows=await approvedQuery("select * from fitmatch.read_product_image($1::uuid)",variantId);
+  return rows.length===1?rows[0].png_bytes:null;
+}

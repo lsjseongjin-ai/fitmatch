@@ -99,3 +99,18 @@ test("approved shop links match desktop/mobile aliases but never other shop IDs 
   mock.mock.mockImplementation(async()=>json({status:"success",mode:"reference",product:{...product,productUrl:desktop+"&utm_source=secret"}}));
   assert.equal((await fetchReferenceSize(approved,sizeId)).status,"error");
 });
+
+test("client validates approved classification and image signal across catalog and selected size",async t=>{
+  const attrs={audience:"women",pantsType:"denim",imageAvailable:true} as const;
+  const enriched={...variant,...attrs};
+  let reply:unknown={status:"success",mode:"catalog",variants:[enriched]};
+  t.mock.method(globalThis,"fetch",async()=>json(reply));
+  assert.equal((await fetchServerCatalog()).status,"success");
+  reply={status:"success",mode:"reference",product:{...product,...attrs}};
+  const loaded=await fetchReferenceSize(enriched,sizeId);assert.ok(loaded.status==="success");
+  assert.equal(loaded.product.imageAvailable,true);
+  reply={status:"success",mode:"reference",product:{...product,...attrs,pantsType:"cargo"}};
+  assert.equal((await fetchReferenceSize(enriched,sizeId)).status,"error");
+  reply={status:"success",mode:"catalog",variants:[{...enriched,imageAvailable:"https://example.invalid/secret"}]};
+  assert.equal((await fetchServerCatalog()).status,"error");
+});

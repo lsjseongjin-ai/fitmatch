@@ -163,3 +163,20 @@ test("reference fails on invalid, removed, mismatched or unapproved sizes",async
     assert.deepEqual(await runRecommendation(query,loader),{status:"error",reason:"catalog_unavailable"});
   }
 });
+
+test("approved listing classification and image availability propagate without changing score",async()=>{
+  const enriched=rows.map(row=>({...row,audience:"women",pants_type:"denim",image_available:true}));
+  const catalog=await runRecommendation({mode:"catalog"},async()=>enriched);
+  assert.ok(catalog.status==="success"&&catalog.mode==="catalog");
+  assert.equal(catalog.variants[0].audience,"women");
+  assert.equal(catalog.variants[0].pantsType,"denim");assert.equal(catalog.variants[0].imageAvailable,true);
+  const response=await runRecommendation(search,async()=>enriched);
+  assert.ok(response.status==="success"&&response.mode==="search");
+  assert.equal(response.results[0].score,96);assert.equal(response.results[0].product.imageAvailable,true);
+  const legacy=await runRecommendation(search,async()=>rows.map(row=>({...row,audience:null,pants_type:null,image_available:false})));
+  assert.ok(legacy.status==="success"&&legacy.mode==="search");
+  assert.equal(legacy.results[0].product.audience,undefined);assert.equal(legacy.results[0].product.imageAvailable,undefined);
+  assert.equal((await runRecommendation(search,async()=>enriched.map((row,i)=>i===0?{...row,pants_type:"cargo"}:row))).status,"error");
+  assert.equal((await runRecommendation(search,async()=>enriched.map(row=>({...row,audience:"invalid"})))).status,"error");
+  assert.equal((await runRecommendation(search,async()=>enriched.map(row=>row.size_id===enriched[0].size_id?{...row,audience:"men"}:row))).status,"error");
+});

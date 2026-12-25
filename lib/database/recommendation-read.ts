@@ -3,6 +3,7 @@
 import { normalizeMeasurementToCm } from "../measurements/input";
 import { searchProducts, type SearchInputs } from "../product-search";
 import { productMeasurementKeys, type MeasurementKey } from "../product-storage";
+import { validPresentation, presentationFields, type CatalogPresentation } from "./catalog-presentation";
 import { publicProductUrl } from "../catalog/public-product-url";
 
 export type RecommendationRow = Readonly<{
@@ -12,11 +13,12 @@ export type RecommendationRow = Readonly<{
   measurement_set_id: string; table_version: string; product_url: string;
   original_unit: string; protocol_version: string; measurement_key: string; method: string;
   raw_unit: string; raw_value: string | number; normalized_cm: string | number;
+  audience?:string|null; pants_type?:string|null; image_available?:boolean;
   publication_state: string; measurement_status: string; source_status: string;
   store_permission: string; reuse_permission: string; display_permission: string; permission_confirmed: boolean; price_krw?: string | number | null; stock_status?: string | null;
 }>;
 
-export type PublishedPantsCandidate = Readonly<{
+export type PublishedPantsCandidate = Readonly<CatalogPresentation & {
   productId: string; variantId: string; sizeId: string;
   name: string; brand: string; sizeLabel: string; color: string | null; season: string | null;
   measurementSetId: string; tableVersion: string; productUrl: string;
@@ -54,6 +56,8 @@ function readSize(rows: readonly RecommendationRow[]): PublishedPantsCandidate |
   const first = rows[0];
   if (!first || !allowed(first)) return null;
   if(publicProductUrl(first.product_url)!==first.product_url)return null;
+  const presentation={audience:first.audience??undefined,pantsType:first.pants_type??undefined,imageAvailable:first.image_available===true?true:undefined};
+  if(!validPresentation(presentation)||first.image_available!==undefined&&typeof first.image_available!=="boolean")return null;
   const rawPrice=first.price_krw;
   const stock=first.stock_status;
   if(rawPrice!=null && ((typeof rawPrice!=="number"&&typeof rawPrice!=="string")||typeof rawPrice==="string"&&!/^\d+$/.test(rawPrice)||!Number.isSafeInteger(Number(rawPrice))||Number(rawPrice)<0))return null;
@@ -63,7 +67,7 @@ function readSize(rows: readonly RecommendationRow[]): PublishedPantsCandidate |
   const seen = new Set<string>();
   for (const row of rows) {
     if (!allowed(row) || fields.some((field) => row[field] !== first[field]) ||
-        row.price_krw !== rawPrice || row.stock_status !== stock || row.color !== first.color || row.season !== first.season ||
+        row.price_krw !== rawPrice || row.stock_status !== stock || row.audience!==first.audience||row.pants_type!==first.pants_type||row.image_available!==first.image_available||row.color !== first.color || row.season !== first.season ||
         row.raw_unit !== first.original_unit || seen.has(row.measurement_key)) return null;
     seen.add(row.measurement_key);
     const key = mapping.get(row.measurement_key);
@@ -79,6 +83,7 @@ function readSize(rows: readonly RecommendationRow[]): PublishedPantsCandidate |
   // are not zeros and must not produce a score until partial support exists.
   if (!productMeasurementKeys.every((key) => measurements[key] !== undefined)) return null;
   return {
+    ...presentationFields(presentation as CatalogPresentation),
     productId: first.product_id, variantId: first.variant_id, sizeId: first.size_id,
     name: first.model_name, brand: first.brand_name, sizeLabel: first.size_label,
     color: first.color, season: first.season, measurementSetId: first.measurement_set_id,

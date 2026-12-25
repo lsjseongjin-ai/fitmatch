@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = pg_catalog, public, extensions;
-select plan(54);
+select plan(65);
 insert into auth.users(id,email) values
  ('14000000-0000-0000-0000-000000000001','review-seller@example.invalid'),
  ('14000000-0000-0000-0000-000000000002','review-admin@example.invalid'),
@@ -40,6 +40,23 @@ reset role;
 select is((select count(*)::int from fitmatch.recommendation_rows where model_name='Review Denim'),12,'two sizes six measurements each');
 select is((select distinct product_url from fitmatch.recommendation_rows where model_name='Review Denim'),'https://www.anais.co.kr/shop/shopdetail.html?branduid=98765432','approved URL retains product number');
 select set_config('fitmatch_test.review_variant',(select variant_id::text from fitmatch.seller_catalog_links),true);
+
+select is((select distinct audience from fitmatch.recommendation_rows where model_name='Review Denim'),'women','approved target projected');
+select is((select distinct pants_type from fitmatch.recommendation_rows where model_name='Review Denim'),'denim','approved pants type projected');
+select is((select distinct image_available from fitmatch.recommendation_rows where model_name='Review Denim'),false,'no invented image');
+insert into fitmatch.variant_product_images(variant_id,png_bytes) values(current_setting('fitmatch_test.review_variant')::uuid,decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jLtcAAAAASUVORK5CYII=','base64'));
+select is((select count(*)::int from fitmatch.read_product_image(current_setting('fitmatch_test.review_variant')::uuid)),0,'unapproved image not returned');
+update fitmatch.variant_product_images set store_allowed=true,display_allowed=true,approved_at=now(),permission_evidence='synthetic only';
+select is((select distinct image_available from fitmatch.recommendation_rows where model_name='Review Denim'),true,'approved image availability projected');
+grant usage on schema extensions to fitmatch_recommendation_reader;
+set local role fitmatch_recommendation_reader;
+select is((select count(*)::int from fitmatch.read_product_image(current_setting('fitmatch_test.review_variant')::uuid)),1,'restricted reader gets eligible image');
+select throws_ok($$select png_bytes from fitmatch.variant_product_images$$,'42501',null,'reader cannot query raw image table');
+reset role;
+set local role authenticated;
+select throws_ok($$select * from fitmatch.read_product_image(current_setting('fitmatch_test.review_variant')::uuid)$$,'42501',null,'authenticated cannot call image reader directly');
+reset role;
+
 select set_config('fitmatch_test.managed_product',(select product_id::text from fitmatch.seller_catalog_links),true);
 select set_config('fitmatch_test.managed_size',(select sz.id::text from fitmatch.product_sizes sz where sz.size_label='27'),true);
 set local role authenticated;
@@ -58,6 +75,7 @@ set local request.jwt.claim.sub='14000000-0000-0000-0000-000000000001';
 select is(public.fitmatch_update_managed_product(current_setting('fitmatch_test.managed_product')::uuid,current_setting('fitmatch_test.review_draft')::uuid,1,'pause',null,null,null,'seasonal pause',true),'updated','seller pauses product');
 reset role;
 select is((select count(*)::int from fitmatch.recommendation_rows where model_name='Review Denim'),0,'paused product not recommended');
+select is((select count(*)::int from fitmatch.read_product_image(current_setting('fitmatch_test.review_variant')::uuid)),0,'paused variant image not returned');
 set local role authenticated;
 set local request.jwt.claim.sub='14000000-0000-0000-0000-000000000002';
 select is(public.fitmatch_update_managed_product(current_setting('fitmatch_test.managed_product')::uuid,current_setting('fitmatch_test.review_draft')::uuid,2,'hold',null,null,null,'verification hold',true),'updated','reviewer sets independent hold');
@@ -90,6 +108,10 @@ select is(public.fitmatch_decide_seller_review(current_setting('fitmatch_test.re
 select is(public.fitmatch_decide_seller_review(current_setting('fitmatch_test.review_stale')::uuid,'reject','outdated','',true),'rejected','reviewer rejects stale batch');
 reset role;
 select is((select count(*)::int from fitmatch.recommendation_rows where model_name='Review Denim'),6,'omitted size withdrawn');
+select is((select distinct audience from fitmatch.recommendation_rows where model_name='Review Denim'),'women','classification survives approved revision');
+update fitmatch.variant_product_images set revoked_at=now();
+select is((select count(*)::int from fitmatch.read_product_image(current_setting('fitmatch_test.review_variant')::uuid)),0,'revoked image no longer served');
+
 select is((select normalized_cm from fitmatch.recommendation_rows where model_name='Review Denim' and measurement_key='waist_flat_width'),36::numeric,'current approved size changed');
 select is((select variant_id::text from fitmatch.seller_catalog_links),current_setting('fitmatch_test.review_variant'),'stable variant ID retained');
 select is((select count(*)::int from fitmatch.measurement_sets where first_published_at is not null),3,'old approved versions preserved');
