@@ -1,3 +1,4 @@
+import { configuredSource, externalService, handleExternal } from "./external-service";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EventEmitter } from "node:events";
@@ -246,4 +247,77 @@ test("table transport failures give recoverable source_failed result without mea
   const result = await lookupWithPilot(url, () => [], [provider]);
   assert.deepEqual(await provider.reviewSize(result, selection), { ok: false, reason: "source_failed" });
   assert.equal(f.review.requests.length, 1);
+});
+
+test("external lookup disabled without explicit policy, supports exact approved origins",async()=>{
+  assert.equal(configuredSource(undefined),null);
+  assert.equal(configuredSource("{"),null);
+  assert.equal(configuredSource(JSON.stringify({...tableConfig,source:{...source,permissionEvidence:""}})),null);
+  assert.ok(configuredSource(JSON.stringify(tableConfig)));
+  const f=tableFixture();
+  const service=externalService(createApprovedSizeTableProvider(tableConfig,f.deps));
+  assert.equal((await service({mode:"availability"}) as {status:string}).status,"available");
+  assert.deepEqual(await service({mode:"search",query:"https://other.example.invalid/pants"}),{status:"unsupported"});
+  for(const query of [url+"?private=1",url+"#session","user@example.invalid","http://example.invalid"]){
+    assert.deepEqual(await service({mode:"search",query}),{status:"invalid_query"});
+  }
+  assert.equal(f.discovery.requests.length,0);
+});
+
+test("concurrent searches and reviews share calls, expired tickets cannot fetch a table",async()=>{
+  let time=1;
+  const f=tableFixture();
+  const service=externalService(createApprovedSizeTableProvider(tableConfig,f.deps),()=>time);
+  const search=()=>service({mode:"search",query:"Example Denim"});
+  const [first,second]=await Promise.all([search(),search()]);
+  assert.deepEqual(first,second);
+  assert.equal(f.discovery.requests.length,1);
+  const ticket=(first as {items:{ticket:string}[]}).items[0].ticket;
+  const review={mode:"review",ticket,size:"27"};
+  assert.deepEqual(await service({...review,source}),{status:"invalid_query"});
+  assert.deepEqual(await service({...review,size:"28"}),{status:"invalid_query"});
+  assert.equal(f.review.requests.length,0);
+  const [a,b]=await Promise.all([service(review),service(review)]);
+  assert.deepEqual(a,b);
+  assert.deepEqual(a,{status:"preview",selectedSize:{sizeLabel:"27",measurementsCm:{waist:35,hip:48,thigh:30}},
+    originalUnit:"cm",tableVersion:"1",retrievedAt:envelope.retrievedAt,comparisonEligible:false});
+  assert.equal(f.review.requests.length,1);
+  time+=120000;
+  assert.deepEqual(await service(review),{status:"expired"});
+  assert.equal(f.review.requests.length,1);
+});
+
+test("provider table mismatch never publishes measurements and failures can retry",async()=>{
+  const f=tableFixture({...envelope,productUrl:url+"/other"});
+  const service=externalService(createApprovedSizeTableProvider(tableConfig,f.deps));
+  const result=await service({mode:"search",query:url}) as {items:{ticket:string}[]};
+  const review={mode:"review",ticket:result.items[0].ticket,size:"27"};
+  assert.deepEqual(await service(review),{status:"unconfirmed"});
+  assert.deepEqual(await service(review),{status:"unconfirmed"});
+  assert.equal(f.review.requests.length,2);
+});
+
+test("external HTTP rejects cross-origin, non-JSON and oversized inputs, no cached responses",async()=>{
+  const service=externalService(null);
+  const send=(body:string,origin="https://app.example.invalid",type="application/json")=>handleExternal(
+    new Request("https://app.example.invalid/api/external-fit",{method:"POST",headers:{origin,"content-type":type},body}),service);
+  assert.equal((await send("{}","https://other.example.invalid")).status,403);
+  assert.equal((await send("{}",undefined,"text/plain")).status,415);
+  assert.equal((await send("아".repeat(2000))).status,413);
+  assert.equal((await send("{")).status,400);
+  const result=await send('{"mode":"availability"}');
+  assert.equal(result.headers.get("cache-control"),"private, no-store");
+  assert.deepEqual(await result.json(),{status:"unconfigured"});
+});
+
+test("same origin follows incoming host when Next uses localhost internally",async()=>{
+  for(const [origin,site,expected] of [
+    ["http://127.0.0.1:3000","same-origin",200],
+    ["http://localhost:3000","same-origin",403],
+    ["http://127.0.0.1:3000","cross-site",403],
+  ] as const){
+    const req=new Request("http://localhost:3000/api/external-fit",{method:"POST",body:'{"mode":"availability"}',
+      headers:{"content-type":"application/json",host:"127.0.0.1:3000",origin,"sec-fetch-site":site}});
+    assert.equal((await handleExternal(req,externalService(null))).status,expected);
+  }
 });

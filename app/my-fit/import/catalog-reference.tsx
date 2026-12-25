@@ -1,3 +1,4 @@
+import ExternalReference from "./external-reference";
 import { useEffect, useRef, useState } from "react";
 import {
   fetchReferenceSize, fetchServerCatalog, matchServerCatalog, publicProductUrl,
@@ -12,6 +13,7 @@ const title = (item:ServerVariant) => [item.brand,item.name,item.color,item.seas
 
 export default function CatalogReference({onSaved}:{onSaved:(rows:FitReference[])=>void}) {
   const [query,setQuery]=useState("");
+  const [allowExternal,setAllowExternal]=useState(false);
   const [matches,setMatches]=useState<ServerVariant[]>([]);
   const [variant,setVariant]=useState<ServerVariant>();
   const [sizeId,setSizeId]=useState("");
@@ -23,7 +25,7 @@ export default function CatalogReference({onSaved}:{onSaved:(rows:FitReference[]
 
   function clearSelection(next?:ServerVariant) {
     pending.current?.abort();
-    setBusy(false);setNote("");setSizeId("");setProduct(undefined);setVariant(next);
+    setAllowExternal(false);setBusy(false);setNote("");setSizeId("");setProduct(undefined);setVariant(next);
   }
   function start(){
     pending.current?.abort();
@@ -42,10 +44,10 @@ export default function CatalogReference({onSaved}:{onSaved:(rows:FitReference[]
     if(signal.aborted)return;
     setBusy(false);
     if(result.status==="error"){
-      setNote("상품 목록을 불러오지 못했어요. 다시 시도하거나 사이즈표를 등록해 주세요.");return;
+      setAllowExternal(true);setNote("상품 목록을 불러오지 못했어요. 다시 시도하거나 사이즈표를 등록해 주세요.");return;
     }
     const found=matchServerCatalog(result.variants,query)??[];
-    if(!found.length){setNote("일치하는 상품이 없어요. 상품명을 바꾸거나 사이즈표를 등록해 주세요.");return;}
+    if(!found.length){setAllowExternal(true);setNote("일치하는 상품이 없어요. 상품명을 바꾸거나 사이즈표를 등록해 주세요.");return;}
     if(found.length===1)setVariant(found[0]);
     else setMatches(found);
   }
@@ -123,5 +125,6 @@ export default function CatalogReference({onSaved}:{onSaved:(rows:FitReference[]
       </>}
     </div>}
     {(busy||note)&&<p role="status" className="text-sm">{busy?"확인 중…":note}</p>}
+    {allowExternal&&<ExternalReference query={query.trim()}/>}
   </div>;
 }

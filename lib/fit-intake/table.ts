@@ -44,3 +44,20 @@ export function parseSizeTable(text: string, unit: "cm" | "inch"): { ok: true; s
   }
   return {ok:true,sizes};
 }
+
+// Only manual paste accepts a transposed table. External feeds still require
+// explicit measurement headers and a source-bound review.
+export function parsePastedTable(text:string,unit:"cm"|"inch"){
+  const direct=parseSizeTable(text,unit);
+  if(direct.ok||text.length>50000)return direct;
+  const clean=text.trim();
+  const csv=clean.includes("\t")?null:parseCsv(clean,7);
+  const rows=csv===null?clean.split(/\r?\n/).map(row=>row.split("\t")):
+    csv.ok?csv.rows.map(row=>row.fields):[];
+  if(rows.length<4||rows.length>7||rows[0].length<2||rows[0].length>101||
+     aliases[normalizedHeader(rows[0][0])]!=="size"||rows.some(row=>row.length!==rows[0].length)||
+     rows.slice(1).some(row=>!aliases[normalizedHeader(row[0])])||
+     rows.some(row=>row.some(cell=>/[\r\n\t]/.test(cell))))return direct;
+  const transposed=rows[0].map((_,i)=>rows.map(row=>row[i]).join("\t")).join("\n");
+  return parseSizeTable(transposed,unit);
+}
