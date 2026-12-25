@@ -1,3 +1,4 @@
+import { requiresProductId, shopLink, type ShopLink } from "../../../lib/fit-intake/shop-link";
 import ExternalReference from "./external-reference";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -11,9 +12,11 @@ const labels = {waist:"허리 단면",hip:"엉덩이 단면",thigh:"허벅지 �
 const primary = "rounded-lg bg-black px-4 py-3 text-sm font-semibold text-white disabled:opacity-50";
 const title = (item:ServerVariant) => [item.brand,item.name,item.color,item.season].filter(Boolean).join(" · ");
 
-export default function CatalogReference({onSaved}:{onSaved:(rows:FitReference[])=>void}) {
+export default function CatalogReference({onSaved,onManual,onActivate}:{onSaved:(rows:FitReference[])=>void;onManual:(link:ShopLink)=>void;onActivate:(row:FitReference)=>void}) {
   const [query,setQuery]=useState("");
   const [allowExternal,setAllowExternal]=useState(false);
+  const [link,setLink]=useState<ShopLink|null>(null);
+  const [local,setLocal]=useState<FitReference[]>([]);
   const [matches,setMatches]=useState<ServerVariant[]>([]);
   const [variant,setVariant]=useState<ServerVariant>();
   const [sizeId,setSizeId]=useState("");
@@ -25,7 +28,7 @@ export default function CatalogReference({onSaved}:{onSaved:(rows:FitReference[]
 
   function clearSelection(next?:ServerVariant) {
     pending.current?.abort();
-    setAllowExternal(false);setBusy(false);setNote("");setSizeId("");setProduct(undefined);setVariant(next);
+    setLink(null);setLocal([]);setAllowExternal(false);setBusy(false);setNote("");setSizeId("");setProduct(undefined);setVariant(next);
   }
   function start(){
     pending.current?.abort();
@@ -36,6 +39,26 @@ export default function CatalogReference({onSaved}:{onSaved:(rows:FitReference[]
   }
   async function search(){
     clearSelection();setMatches([]);
+    const recognized=shopLink(query);
+    if(recognized){
+      setLink(recognized);
+      // Query product pages are not eligible for the path-only published
+      // catalog. Look for an explicitly linked personal reference first.
+      try{
+        const saved=parseReferences(window.localStorage.getItem(fitReferencesKey));
+        if(!saved)throw new Error("unreadable");
+        const matching=saved.filter(row=>shopLink(row.sourceUrl)?.key===recognized.key);
+        setLocal(matching);
+        if(!matching.length)setAllowExternal(true);
+      }catch{
+        setNote("저장된 옷을 읽지 못했어요. 기존 기록은 유지됩니다.");
+        setAllowExternal(true);
+      }
+      return;
+    }
+    if(requiresProductId(query)){
+      setNote("상품 번호를 하나만 확인할 수 있는 상세 페이지 주소를 입력해 주세요. 옵션이 포함된 링크는 지원하지 않아요.");return;
+    }
     if(!matchServerCatalog([],query)){
       setNote("브랜드·상품명 또는 추적 정보가 없는 HTTPS 상품 주소를 입력해 주세요.");return;
     }
@@ -125,6 +148,14 @@ export default function CatalogReference({onSaved}:{onSaved:(rows:FitReference[]
       </>}
     </div>}
     {(busy||note)&&<p role="status" className="text-sm">{busy?"확인 중…":note}</p>}
-    {allowExternal&&<ExternalReference query={query.trim()}/>}
+    {link&&<div className="space-y-3 rounded-lg bg-gray-50 p-4 text-sm">
+      <p className="font-semibold">{link.shop} · 상품 번호 {link.id}</p>
+      {local.length===0?<p>저장된 실측을 찾지 못했어요. 상품 페이지의 사이즈표를 복사해 등록하세요.</p>:
+        <><p>저장한 옷에서 검색 기준을 선택하세요.</p>
+        {local.map(row=><button type="button" key={row.id} className="block w-full rounded-lg border bg-white p-3 text-left"
+          onClick={()=>onActivate(row)}>{row.name} · {row.sizeLabel} →</button>)}</>}
+      <button type="button" className={primary} onClick={()=>onManual(link)}>이 상품의 사이즈표 등록</button>
+    </div>}
+    {allowExternal&&<ExternalReference query={link?.url??query.trim()}/>}
   </div>;
 }

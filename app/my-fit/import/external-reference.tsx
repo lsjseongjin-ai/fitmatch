@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { productMeasurementKeys } from "../../../lib/product-storage";
 import type { TableSize } from "../../../lib/fit-intake/table";
+import { shopLink, canonicalShopUrl } from "../../../lib/fit-intake/shop-link";
 import { publicProductUrl } from "../../../lib/database/recommendation-client";
 
 type Item={ticket:string;brand:string;name:string;url:string;modelCode?:string;variantLabel?:string;sizeLabels:string[]};
@@ -27,7 +28,7 @@ export default function ExternalReference({query}:{query:string}){
   const current=useRef<AbortController|null>(null);
   useEffect(()=>{
     const controller=new AbortController();
-    const url=publicProductUrl(query);
+    const url=shopLink(query)?.url??publicProductUrl(query);
     void fetch("/api/external-fit",{method:"POST",headers:{"Content-Type":"application/json"},
       credentials:"omit",redirect:"error",cache:"no-store",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(5000)]),
       body:JSON.stringify({mode:"availability"})})
@@ -55,7 +56,7 @@ export default function ExternalReference({query}:{query:string}){
       const data=await response.json();
       if(controller.signal.aborted)return;
       if(!item&&data.status==="found"&&Array.isArray(data.items)&&data.items.length&&
-        data.items.every((entry:Item)=>publicProductUrl(entry.url)&&Array.isArray(entry.sizeLabels))){
+        data.items.every((entry:Item)=>(canonicalShopUrl(entry.url)||publicProductUrl(entry.url))&&Array.isArray(entry.sizeLabels))){
         setFound(data);
         if(data.items.length===1)setChosen(data.items[0]);
       }else if(item&&data.status==="preview"&&data.comparisonEligible===false&&data.selectedSize?.sizeLabel===label){

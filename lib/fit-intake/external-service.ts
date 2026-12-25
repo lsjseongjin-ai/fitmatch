@@ -1,3 +1,4 @@
+import { requiresProductId, shopLink } from "./shop-link";
 import { randomUUID } from "node:crypto";
 import { createApprovedSizeTableProvider, type ApprovedSizeTableProvider } from "./approved-provider-transport";
 import { lookupWithPilot, parsePilotQuery, permitsSourceOperation, type PilotCandidate } from "./lookup-pilot";
@@ -44,9 +45,10 @@ export function externalService(provider:ApprovedSizeTableProvider|null,now=Date
       return {status:"available",provider:provider.source.provider,supportsNameSearch:provider.supportsNameSearch,origins:provider.origins};
     for(const [id,ticket] of tickets)if(ticket.expires<=now())tickets.delete(id);
     if(data.mode==="search"&&Object.keys(data).length===2&&text(data.query)){
-      const raw=data.query.trim();
+      const link=shopLink(data.query);
+      const raw=link?.url??data.query.trim();
       const parsed=parsePilotQuery(raw);
-      if(!parsed||/[\u0000-\u001f]/.test(raw)||raw.includes("#")||raw.includes("?")||
+      if(!parsed||(!link&&requiresProductId(raw))||/[\u0000-\u001f]/.test(raw)||raw.includes("#")||(!link&&raw.includes("?"))||
          (parsed.kind==="name"&&(/https?:\/\/|@/i.test(raw)||raw.length>180)))return failure("invalid_query");
       if(parsed.kind==="name"&&!provider.supportsNameSearch ||
          parsed.kind==="url"&&!provider.origins.includes(new URL(parsed.url).origin))return failure("unsupported");

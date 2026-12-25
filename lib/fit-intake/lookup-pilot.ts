@@ -1,3 +1,4 @@
+import { canonicalShopUrl, requiresProductId } from "./shop-link";
 import type { ProductSource } from "../catalog/model";
 import { normalizeLabel } from "../catalog/labels";
 import { isRetrievalTimestamp } from "../measurements/input";
@@ -80,9 +81,7 @@ function approvedUrl(value: string, origins: readonly string[]): string | null {
   const parsed = parsePilotQuery(value);
   if (parsed?.kind !== "url") return null;
   const url = new URL(parsed.url);
-  // The pilot does not send or display arbitrary query strings (which may
-  // contain tracking or private tokens). Path-based URLs only.
-  if (url.search || !origins.includes(url.origin)) return null;
+  if (((url.search || requiresProductId(value)) && !canonicalShopUrl(value)) || !origins.includes(url.origin)) return null;
   // Avoid literal IPs and single-label/local domains. Actual network safety
   // (including DNS rebinding) is a separate transport-layer requirement.
   if (!url.hostname.includes(".") || /^\d+\.\d+\.\d+\.\d+$/.test(url.hostname) ||

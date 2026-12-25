@@ -321,3 +321,28 @@ test("same origin follows incoming host when Next uses localhost internally",asy
     assert.equal((await handleExternal(req,externalService(null))).status,expected);
   }
 });
+
+test("shop discovery and review forward only the shop product ID on the approved origin",async()=>{
+  const address="https://www.morvern.co.kr/shop_view/?idx=98765432";
+  const discovery=fixture({chunks:[Buffer.from(JSON.stringify([{...candidate,url:address}]))]});
+  const table=fixture({chunks:[Buffer.from(JSON.stringify({...envelope,productUrl:address}))]});
+  const cfg={...tableConfig,origins:["https://www.morvern.co.kr"]};
+  const provider=createApprovedSizeTableProvider(cfg,{
+    resolve:discovery.deps.resolve,
+    send:(options,callback)=>(options.path==="/lookup"?discovery:table).deps.send(options,callback),
+  });
+  const service=externalService(provider);
+  const search=(query:string)=>service({mode:"search",query});
+  assert.deepEqual(await search(address.split("?")[0]),{status:"invalid_query"});
+  assert.deepEqual(await search(address+"&idx=123"),{status:"invalid_query"});
+  assert.deepEqual(await search(address.replace("www.","")),{status:"unsupported"});
+  assert.equal(discovery.requests.length,0);
+  const found=await search(address+"&utm_source=secret#private") as {items:{ticket:string;url:string}[]};
+  assert.equal(found.items[0].url,address);
+  assert.deepEqual(JSON.parse(discovery.requests[0].body),{kind:"url",url:address});
+  const result=await service({mode:"review",ticket:found.items[0].ticket,size:"27"}) as {status:string};
+  assert.equal(result.status,"preview");
+  assert.deepEqual(JSON.parse(table.requests[0].body),{candidateId:candidate.id,productUrl:address});
+  assert.deepEqual(await search(address+"1"),{status:"source_failed"});
+  assert.throws(()=>createApprovedSizeTableProvider({...cfg,endpoint:address,tableEndpoint:address}));
+});

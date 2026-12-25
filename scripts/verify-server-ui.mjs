@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { verifyConsumerJourney, verifyCatalogReference } from "./verify-consumer-journey.mjs";
+import { verifyConsumerJourney, verifyCatalogReference, verifyShopLink } from "./verify-consumer-journey.mjs";
 
 export async function verifyServerUi({baseUrl,variantId,browserDirectory,phase="approved"}) {
   const require=createRequire(resolve(browserDirectory,"package.json"));
@@ -94,6 +94,7 @@ export async function verifyServerUi({baseUrl,variantId,browserDirectory,phase="
       assert.equal(await page.locator(".sc-size").textContent(),"27");
       await verifyConsumerJourney({browser,baseUrl});
       await verifyCatalogReference({browser,baseUrl});
+      await verifyShopLink({browser,baseUrl});
       console.log("PASS mobile Chromium canonical navigation, compatibility redirects, explicit demo routes, server search, selected size check, sandboxed iframe, URL match and manual recovery");
     } else if(phase==="revoked"){
       await open("/embed?data=server&variant="+variantId);

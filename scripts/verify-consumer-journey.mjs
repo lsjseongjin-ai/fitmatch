@@ -214,3 +214,46 @@ export async function verifyCatalogReference({browser,baseUrl}) {
     console.log("PASS approved catalog reference lookup, revocation, deduplication, restore and self-exclusion");
   } finally {await page.close();}
 }
+
+export async function verifyShopLink({browser,baseUrl}){
+  const page=await browser.newPage({viewport:{width:390,height:844}});
+  page.setDefaultTimeout(10000);
+  const requests=[];
+  page.on("request",r=>requests.push(r.url()+" "+(r.postData()??"")));
+  try{
+    await page.goto(baseUrl+"/my-fit/import",{waitUntil:"networkidle"});
+    const query=page.getByLabel("브랜드·상품명 또는 상품 URL",{exact:true});
+    const find=page.getByRole("button",{name:"상품 찾기",exact:true});
+    const desktop="https://www.anais.co.kr/shop/shopdetail.html?branduid=98765432";
+    const register=page.getByRole("button",{name:"이 상품의 사이즈표 등록",exact:true});
+    await query.fill(desktop+"&branduid=98765431");
+    await find.click();
+    assert.equal(await register.count(),0);
+    await query.fill(desktop+"&utm_source=private-marker#private-marker");
+    await find.click();
+    await register.click();
+    await page.getByLabel("인식된 표").fill("M : 허리단면 36 힙단면 49 밑위 29 총장 101");
+    await page.getByRole("button",{name:"표 다시 분석"}).click();
+    await page.getByLabel("옷 이름").fill("테스트 데님");
+    await page.getByRole("checkbox").check();
+    const save=page.getByRole("button",{name:"내 옷장에 저장",exact:true});
+    await save.click();
+    await page.getByRole("status").filter({hasText:"옷장에 추가했습니다."}).waitFor();
+    await page.getByRole("checkbox").check();
+    await save.click();
+    await page.getByText(/같은 상품과 사이즈가 이미/).waitFor();
+    const stored=await page.evaluate(()=>JSON.parse(localStorage.getItem("fitmatch-confirmed-references:v1")));
+    assert.equal(stored.length,1);
+    assert.equal(stored[0].sourceUrl,desktop);
+    await page.reload({waitUntil:"networkidle"});
+    await query.fill("https://anais.co.kr/m/product.html?branduid=98765432");
+    await find.click();
+    await page.getByRole("button",{name:"테스트 데님 · M →"}).click();
+    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem("fitmatch-fit-profile:v1")).measurementsCm.waist),36);
+    await query.fill("https://www.morvern.co.kr/shop_view/?idx=98765432");
+    await find.click();
+    assert.equal(await page.getByRole("button",{name:"테스트 데님 · M →"}).count(),0);
+    assert.ok(!requests.some(r=>r.includes("private-marker")||r.includes("98765432")));
+    console.log("PASS shop ID, manual table, duplicate guard, mobile reuse, distinct shop and privacy");
+  }finally{await page.close();}
+}

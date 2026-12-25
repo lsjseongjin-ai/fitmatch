@@ -1,4 +1,5 @@
 // Node-only transport. Do not import from client components.
+import { canonicalShopUrl, requiresProductId } from "./shop-link";
 import { lookup } from "node:dns/promises";
 import { request, type RequestOptions } from "node:https";
 import { isIP } from "node:net";
@@ -35,11 +36,11 @@ export function isAllowedProviderAddress(address: string): boolean {
     (a === 203 && b === 0 && c === 113));
 }
 
-function safeHttpsUrl(raw: string): URL {
+function safeHttpsUrl(raw: string, product = false): URL {
   const parsed = parsePilotQuery(raw);
   if (parsed?.kind !== "url") throw new Error("invalid provider URL");
   const url = new URL(parsed.url);
-  if (url.search || raw.includes("#") || !url.hostname.includes(".") || isIP(url.hostname) ||
+  if (((url.search || (product && requiresProductId(raw))) && !(product && canonicalShopUrl(raw))) || raw.includes("#") || !url.hostname.includes(".") || isIP(url.hostname) ||
       /(?:\.localhost|\.local|\.internal|\.home\.arpa)\.?$/.test(url.hostname) ||
       url.hostname.endsWith(".")) throw new Error("invalid provider URL");
   return url;
@@ -152,7 +153,7 @@ export function createApprovedJsonProvider(
       if (parsed.kind === "name") {
         if (!supportsNameSearch) throw new Error("name lookup unsupported");
       } else {
-        const url = safeHttpsUrl(parsed.url);
+        const url = safeHttpsUrl(parsed.url,true);
         if (!origins.includes(url.origin)) throw new Error("unapproved product origin");
       }
       return postApprovedJson(endpoint, parsed, source, deps);
@@ -200,7 +201,7 @@ export function createApprovedSizeTableProvider(
       if (!canRead(source)) return { ok: false, reason: "permission_required" };
       if (candidate.category !== "pants") return { ok: false, reason: "unsupported_category" };
       let url: URL;
-      try { url = safeHttpsUrl(candidate.url); }
+      try { url = safeHttpsUrl(candidate.url,true); }
       catch { return { ok: false, reason: "source_mismatch" }; }
       if (!origins.includes(url.origin) || url.href !== candidate.url)
         return { ok: false, reason: "source_mismatch" };
