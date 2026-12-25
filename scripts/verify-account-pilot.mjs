@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
 import { sampleModels } from "../lib/pants/catalog.ts";
+import { verifySellerTable } from "./verify-seller-table.mjs";
 
 const status=JSON.parse(execFileSync("supabase",["status","-o","json"],{encoding:"utf8"}));
 const api=new URL(status.API_URL);
@@ -236,6 +237,7 @@ try {
     await device.getByLabel("브랜드",{exact:true}).fill("Fixture");
     await device.getByLabel("상품명",{exact:true}).fill("Manual test denim");
     await device.getByLabel("상품 URL (선택)").fill("https://example.invalid/manual-denim");
+    await verifySellerTable(device);
     await device.getByLabel("사이즈",{exact:true}).fill("27");
     await device.getByLabel("가격 (원)").fill("59000");
     for(const [k,v] of Object.entries(cm))await device.getByLabel(labels[k]+" (cm)").fill(String(v));
