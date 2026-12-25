@@ -1,0 +1,89 @@
+name: Database pilot checks
+
+on:
+  pull_request:
+    paths:
+      - 'supabase/**'
+      - 'scripts/verify-db-concurrency.mjs'
+      - 'scripts/verify-supabase-auth.mjs'
+      - 'scripts/verify-account-pilot.mjs'
+      - 'app/api/account/**'
+      - 'lib/database/account-*.ts'
+      - 'scripts/verify-recommendation-api.mjs'
+      - 'scripts/verify-server-ui.mjs'
+      - 'scripts/verify-catalog-presentation.mjs'
+      - 'app/api/product-image/**'
+      - 'lib/database/catalog-presentation*.ts'
+      - 'lib/database/product-image.ts'
+      - 'scripts/verify-consumer-journey.mjs'
+      - 'app/my-fit/**'
+      - 'app/seller/**'
+      - 'lib/database/seller-*.ts'
+      - 'app/server-recommendations/**'
+      - 'app/fit-search/**'
+      - 'app/fit-search-client.tsx'
+      - 'app/size-check/**'
+      - 'app/embed/**'
+      - 'app/page.tsx'
+      - 'app/demo/**'
+      - 'next.config.ts'
+      - 'app/api/recommendations/**'
+      - 'lib/database/recommendation-*.ts'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/database-pilot.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  supabase-local:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: supabase/setup-cli@v1
+        with:
+          version: '2.122.1'
+      - name: Start disposable Supabase stack
+        run: supabase start
+      - name: Run real pgTAP tests
+        run: supabase test db --local
+      - name: Verify native Auth and private API boundary
+        run: node scripts/verify-supabase-auth.mjs
+      - name: Install account pilot app and browser
+        run: |
+          npm ci
+          npm run build
+          npm install --prefix "${RUNNER_TEMP}/fitmatch-browser" --no-save --no-audit --no-fund playwright-core@1.66.1 @sparticuz/chromium@158.0.1
+      - name: Verify account API and mobile browser against actual Supabase
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-test-hooks.mjs scripts/verify-account-pilot.mjs "${RUNNER_TEMP}/fitmatch-browser"
+      - name: Stop disposable stack
+        if: always()
+        run: supabase stop --no-backup
+
+  postgres-concurrency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install isolated PostgreSQL test runtime
+        run: npm install --prefix "${RUNNER_TEMP}/fitmatch-pg" --no-save --no-audit --no-fund embedded-postgres@17.12.0-beta.19
+      - name: Verify concurrent transactions
+        run: node scripts/verify-db-concurrency.mjs "${RUNNER_TEMP}/fitmatch-pg/node_modules/embedded-postgres/dist/index.js"
+
+      - name: Install app dependencies
+        run: npm ci
+      - name: Verify project
+        run: npm test && npm run typecheck && npm run lint && npm run build
+      - name: Install isolated headless browser runtime
+        run: npm install --prefix "${RUNNER_TEMP}/fitmatch-browser" --no-save --no-audit --no-fund playwright-core@1.66.1 @sparticuz/chromium@158.0.1
+      - name: Verify production HTTP and mobile Chromium with native PostgreSQL
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-test-hooks.mjs scripts/verify-recommendation-api.mjs "${RUNNER_TEMP}/fitmatch-pg/node_modules/embedded-postgres/dist/index.js" "${RUNNER_TEMP}/fitmatch-browser"

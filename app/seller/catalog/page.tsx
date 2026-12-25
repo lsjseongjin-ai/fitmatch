@@ -10,7 +10,7 @@ export default function SellerCatalogPage() {
   const [fileName, setFileName] = useState("");
   const revision = useRef(0);
   return <main className="mx-auto w-full max-w-4xl space-y-5 px-4 py-8" lang="ko">
-    <header className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-2xl font-bold">판매자 실측 카탈로그</h1><Link href="/" className="text-sm underline">홈</Link></header>
+    <header className="flex flex-wrap items-center justify-between gap-2"><h1 className="text-2xl font-bold">판매자 실측 CSV 체험</h1><div className="flex gap-3"><Link href="/seller/center" className="text-sm font-semibold underline">판매자 센터</Link><Link href="/" className="text-sm underline">홈</Link></div></header>
     <section className="rounded-xl border border-gray-200 bg-white p-5"><h2 className="font-bold">CSV 검증</h2><p className="mt-2 text-sm text-gray-600">판매자별 상품 ID와 사이즈별 치수를 표준 CSV에 입력하세요. 각 행은 하나의 사이즈이며 치수는 cm 기준입니다. 상품 URL(product_url)은 선택 항목이며, 입력 시 URL로 실측을 조회할 수 있습니다. 잘못된 행이 있으면 파일 전체의 게시를 차단합니다.</p>
       <a href="/fitmatch-measurement-feed-example.csv" download className="mt-3 inline-block text-sm font-semibold underline">예시 CSV 다운로드 (합성 데이터)</a>
       <label className="mt-4 block text-sm font-medium">실측 CSV 선택<input type="file" accept=".csv,text/csv" className="mt-2 block w-full text-sm" onChange={async (event) => {

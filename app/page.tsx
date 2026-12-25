@@ -34,7 +34,8 @@ export default function Home() {
           </nav>
           <div className={"fm-headerActions"}>
             <Link href="/my-fit">MY FIT</Link>
-            <a className={"fm-headerButton"} href={demoUrl}>체험하기 <span aria-hidden="true">↗</span></a>
+            <Link href="/cart">장바구니</Link>
+            <a className={"fm-headerButton"} href="/demo">체험하기 <span aria-hidden="true">↗</span></a>
           </div>
         </div>
       </header>
@@ -46,10 +47,10 @@ export default function Home() {
             <h1 id="hero-title">옷은 취향대로.<br />사이즈는 <em>확신 있게.</em></h1>
             <p className={"fm-heroDescription"}>가장 잘 맞는 내 옷이 기준이 됩니다. 구매 전 실측을 비교해 알맞은 사이즈를 찾고, 사이즈표 앞에서의 고민을 덜어보세요.</p>
             <div className={"fm-actions"}>
-              <DemoLink />
+              <Link className={"fm-primaryButton"} href="/fit-search">내 핏과 비슷한 상품 찾기 <span aria-hidden="true">→</span></Link>
               <Link className={"fm-textLink"} href="/size-check">구매할 상품 사이즈 확인 <span aria-hidden="true">→</span></Link>
             </div>
-            <p className={"fm-smallNote"}>가입이나 실측 입력 없이 예시로 먼저 체험할 수 있어요.</p>
+            <p className={"fm-smallNote"}><Link href="/demo" className="underline">가입 없이 예시로 체험하기 →</Link></p>
           </div>
           <div className={"fm-heroVisual"}>
             <Image src="/fitmatch-hero.jpg" fill sizes="(max-width: 760px) 100vw, 50vw" alt="차분한 스튜디오에서 데님과 여유로운 실루엣의 팬츠를 입은 두 모델" className={"fm-photo"} priority />
@@ -78,13 +79,13 @@ export default function Home() {
             <div className={"fm-steps"}>
               <article>
                 <div className={"fm-stepVisual"}><div className={"fm-wardrobeIllustration"}><i /><i /><i /></div></div>
-                <h3>내 기준 옷을 등록</h3><p>상품명·URL·사이즈표 사진 등을 이용해 내 옷의 실측 정보를 저장합니다.</p>
-                <Link href="/my-fit/import">내 옷 등록하기 <span aria-hidden="true">→</span></Link>
+                <h3>내 기준 옷을 등록</h3><p>내 옷의 구매 사이즈와 확인한 실측을 등록합니다.</p>
+                <Link href="/my-fit">내 옷 등록하기 <span aria-hidden="true">→</span></Link>
               </article>
               <article>
                 <div className={"fm-stepVisual"}><div className={"fm-comparisonIllustration"}><div><span>내 옷</span><strong>35.0</strong><small>cm</small></div><span aria-hidden="true">↔</span><div><span>새 옷</span><strong>35.5</strong><small>cm</small></div></div></div>
                 <h3>구매 전 핏 비교</h3><p>허리, 허벅지, 총장 등 실제 치수의 차이를 확인하고 사이즈별로 비교합니다.</p>
-                <a href={demoUrl}>비교 체험하기 <span aria-hidden="true">→</span></a>
+                <Link href="/size-check">구매 전 비교하기 <span aria-hidden="true">→</span></Link>
               </article>
               <article>
                 <div className={"fm-stepVisual"}><div className={"fm-sizeIllustration"}><span>25</span><strong>27 <small>추천</small></strong><span>29</span><span>31</span></div></div>
@@ -111,7 +112,7 @@ export default function Home() {
               <h2>고객이 사이즈를<br />고르는 순간에, FITMATCH.</h2>
               <p className={"fm-sectionIntro"}>상품 상세 페이지에 사이즈 추천 기능을 제공하세요. 고객이 쇼핑몰을 떠나지 않고 내 옷을 기준으로 비교할 수 있도록 돕습니다.</p>
               <ul className={"fm-benefits"}><li>상품별 복수 사이즈 실측 관리</li><li>쇼핑몰 내에서 확인하는 추천 위젯</li><li>사이즈 선택의 불확실성을 줄이는 비교 정보</li></ul>
-              <div className={"fm-actions"}><DemoLink secondary /><Link className={"fm-textLink"} href="/seller/catalog">판매자 카탈로그 <span aria-hidden="true">→</span></Link></div>
+              <div className={"fm-actions"}><DemoLink secondary /><Link className={"fm-textLink"} href="/seller/center">판매자 센터 <span aria-hidden="true">→</span></Link></div>
               <p className={"fm-smallNote"}>현재 로컬 연동 데모이며 실제 쇼핑몰 도입 및 효과는 검증 예정입니다.</p>
             </div>
           </div>
@@ -122,7 +123,7 @@ export default function Home() {
             <div>
               <p className={"fm-eyebrow"}>FIND YOUR FIT</p>
               <h2>좋아하는 핏으로<br />새로운 옷을 발견하세요.</h2>
-              <p className={"fm-sectionIntro"}>잘 맞는 바지 하나를 기준으로 데님, 슬랙스, 치노 등 다른 상품까지 비교할 수 있어요. 핏이 비슷한 상품을 먼저 찾고 그 안에서 취향대로 골라보세요.</p>
+              <p className={"fm-sectionIntro"}>잘 맞는 바지 하나를 기준으로 승인된 다른 상품의 실측을 비교할 수 있어요. 핏이 비슷한 상품을 먼저 찾고 그 안에서 취향대로 골라보세요.</p>
               <div className={"fm-actions"}><Link href="/fit-search" className={"fm-primaryButton"}>맞춤 상품 찾기 <span aria-hidden="true">→</span></Link><Link href="/my-fit" className={"fm-textLink"}>내 옷장 보기 →</Link></div>
             </div>
             <div className={"fm-discoveryPhoto"}><Image src="/fitmatch-hero.jpg" fill sizes="(max-width: 760px) 100vw, 45vw" alt="서로 다른 소재와 실루엣의 팬츠를 입은 모델" /></div>
@@ -134,7 +135,7 @@ export default function Home() {
           <div className={"fm-faqList"}>
             <details><summary>실측을 직접 재야 하나요?</summary><p>먼저 예시로 체험할 수 있습니다. 내 옷을 등록할 때 상품명, URL, 사이즈표 사진으로 정보를 가져오거나 저장된 프로필을 이용할 수 있고, 필요한 경우 직접 입력하거나 수정합니다.</p></details>
             <details><summary>추천 사이즈가 실제로 잘 맞는다는 뜻인가요?</summary><p>추천은 입력한 의류 실측과 상품 실측의 유사도를 기준으로 합니다. 소재, 신축성, 체형과 개인 선호에 따라 실제 착용감은 달라질 수 있습니다.</p></details>
-            <details><summary>지금 어떤 상품을 비교할 수 있나요?</summary><p>현재 하의 중심의 데모입니다. 예시 카탈로그, 직접 등록한 상품 및 판매자 카탈로그의 실측을 비교할 수 있습니다. 실제 판매·재고 정보는 제공하지 않습니다.</p></details>
+            <details><summary>지금 어떤 상품을 비교할 수 있나요?</summary><p>현재 승인된 바지 상품을 비교합니다. 판매자가 등록한 가격과 재고 상태는 실시간 정보가 아니므로 구매처에서 확인해 주세요. 예시 상품은 별도 기능 체험에서 이용할 수 있습니다.</p></details>
             <details><summary>쇼핑몰에 바로 설치할 수 있나요?</summary><p>현재는 상품 상세 페이지에 삽입되는 위젯을 로컬 데모에서 확인할 수 있습니다. 실제 운영 쇼핑몰 연동과 상품 정보 연결은 검증 및 개발이 필요합니다.</p></details>
           </div>
         </section>

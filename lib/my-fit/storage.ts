@@ -43,7 +43,7 @@ function isEntry(value: unknown): value is MyFitEntry {
   return isRecord(value) && isNonBlank(value.id) && isDraft(value);
 }
 
-function decode(raw: string | null): StorageDocument | undefined {
+export function decodeMyFitStorage(raw: string | null): StorageDocument | undefined {
   if (raw === null) return { version: 1, entries: [] };
 
   let value: unknown;
@@ -110,7 +110,7 @@ export function createMyFitStore(
   function read(): { storage: StorageAccess; document: StorageDocument } | { reason: "invalid_data" | "read_failed" } {
     try {
       const storage = getStorage();
-      const document = decode(storage.getItem(myFitStorageKey));
+      const document = decodeMyFitStorage(storage.getItem(myFitStorageKey));
       return document ? { storage, document } : { reason: "invalid_data" };
     } catch {
       return { reason: "read_failed" };
@@ -176,3 +176,4 @@ export function createMyFitStore(
     },
   };
 }
+

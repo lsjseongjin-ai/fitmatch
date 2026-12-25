@@ -338,7 +338,7 @@ export default function FitSearch() {
             <a href="#register" className="hover:text-gray-500">
               상품 등록
             </a>
-            <Link href="/size-check" className="hover:text-gray-500">사이즈 확인</Link>
+            <Link href="/demo/size-check" className="hover:text-gray-500">사이즈 확인</Link>
           </nav>
 
           <div className="flex items-center gap-3 sm:gap-5">
@@ -354,7 +354,7 @@ export default function FitSearch() {
       <section className="mx-auto max-w-7xl px-6 pb-12 pt-16">
         <div className="max-w-3xl">
           <p className="mb-4 text-sm font-semibold tracking-[0.2em] text-gray-500">
-            FIND YOUR PERFECT FIT
+            예시 · 로컬 카탈로그 체험
           </p>
 
           <h2 className="text-4xl font-bold leading-tight tracking-tight md:text-6xl">
@@ -366,6 +366,7 @@ export default function FitSearch() {
           <p className="mt-6 max-w-xl text-lg leading-8 text-gray-500">
             잘 맞는 바지의 실측으로 다른 브랜드와 종류의 바지에서 비슷한 핏과 사이즈를 찾아보세요.
           </p>
+          <Link href="/fit-search" className="mt-4 inline-block text-sm underline">승인 상품 검색으로 이동 →</Link>
         </div>
       </section>
 

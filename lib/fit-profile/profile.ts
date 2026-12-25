@@ -7,6 +7,7 @@ export type BodyField = (typeof bodyFields)[number];
 export type Measurements = Partial<Record<MeasurementKey, number>>;
 export type FitProfile = {
   version: 1;
+  variantId?: string;
   body: Partial<Record<BodyField, number>>;
   measurementsCm: Measurements;
   confirmed: boolean;
@@ -44,7 +45,8 @@ export function parseFitProfile(value: unknown): FitProfile | null {
   const count = Object.keys(measurementsCm).length;
   if (count !== 0 && (count < 3 || !value.confirmed)) return null;
   if (count === 0 && Object.keys(body).length === 0) return null;
-  return { version: 1, body, measurementsCm, confirmed: count > 0 };
+  const linked = typeof value.variantId === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value.variantId);
+  return { version: 1, body, measurementsCm, confirmed: count > 0, ...(linked ? {variantId:value.variantId as string} : {}) };
 }
 
 export function createFitProfile(draft: ProfileDraft): FitProfile | null {

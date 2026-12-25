@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
-import SizeCheckClient from "./size-check-client";
-
-export const metadata: Metadata = { title: "사이즈 확인 | FITMATCH" };
-export default function SizeCheckPage() {
-  return <SizeCheckClient />;
+import { Suspense } from "react";
+import ServerPageShell from "../server-recommendations/page-shell";
+import { ServerSizeCheckQuery } from "../server-recommendations/catalog";
+export const metadata: Metadata={title:"구매 전 사이즈 확인 | FITMATCH"};
+export default function SizeCheckPage(){
+  return <ServerPageShell mode="check"><Suspense fallback={<p role="status">상품을 준비하고 있습니다.</p>}><ServerSizeCheckQuery/></Suspense></ServerPageShell>;
 }
