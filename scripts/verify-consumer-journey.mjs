@@ -125,6 +125,18 @@ export async function verifyConsumerJourney({browser,baseUrl}) {
     await intake.getByRole("button",{name:"사진 · 사이즈표"}).click();
     await intake.getByText("인식된 표 수정 또는 텍스트 직접 가져오기").click();
     const field=intake.getByLabel("인식된 표");
+    await field.evaluate(input=>{
+      const clipboardData=new DataTransfer();
+      clipboardData.setData("text/plain","M : 허리단면 36 힙단면 49 밑위 29 총장 101");
+      input.dispatchEvent(new ClipboardEvent("paste",{clipboardData,bubbles:true,cancelable:true}));
+    });
+    await intake.getByText("36 cm",{exact:true}).waitFor();
+    assert.equal(await intake.getByLabel("구매 사이즈").inputValue(),"M");
+    assert.equal(await intake.getByRole("button",{name:"내 옷장에 저장"}).isDisabled(),true);
+    await field.fill("M : 허리단면 36 힙단명 49 밑위 29 총장 101");
+    await intake.getByRole("button",{name:"표 다시 분석"}).click();
+    await intake.getByRole("status").filter({hasText:"힙단명"}).waitFor();
+    assert.equal(await intake.getByLabel("구매 사이즈").count(),0);
     await field.fill("잘못된 표");
     await intake.getByRole("button",{name:"표 다시 분석"}).click();
     await intake.getByRole("status").waitFor();
