@@ -1,5 +1,8 @@
 // Browser-safe API adapter. Sends only normalized garment measurements and selected
 // public variant identifiers; does not send wardrobe identity, body data or cookies.
+import { shopLink } from "../fit-intake/shop-link";
+import { lookupProductUrl, matchesProductUrl, publicProductUrl } from "../catalog/public-product-url";
+export { publicProductUrl } from "../catalog/public-product-url";
 import { normalizeLabel } from "../catalog/labels";
 import { productMeasurementKeys, type MeasurementKey } from "../product-storage";
 import type { SearchInputs } from "../product-search";
@@ -34,15 +37,6 @@ const text = (value: unknown): value is string => typeof value === "string" && v
 const number = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const bounded = (value: unknown): value is number => number(value) && value > 0 && value <= 300;
 const unavailable = (): Failure => ({ status: "error", reason: "catalog_unavailable" });
-
-export function publicProductUrl(value: unknown): string | null {
-  if (!text(value)) return null;
-  try {
-    const parsed = new URL(value);
-    if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.port || parsed.search || parsed.hash) return null;
-    return parsed.href;
-  } catch { return null; }
-}
 
 export function measurementsForServer(inputs: SearchInputs): Cm | Failure {
   const cm: Cm = {};
@@ -124,8 +118,13 @@ export function matchServerCatalog(variants: readonly ServerVariant[], raw: stri
   // An explicitly pasted URL is only an exact lookup in already approved
   // catalog records; never cause a browser or server fetch of that URL.
   if (/^[a-z][a-z\d+.-]*:|^\/\//i.test(query)) {
-    const url = publicProductUrl(query);
-    return url ? variants.filter(item => item.productUrls.includes(url)) : null;
+    const url = lookupProductUrl(query);
+    if(!url)return null;
+    // A variant with mixed product-number identities cannot safely expose
+    // all of its sizes under a single pasted product URL.
+    return variants.filter(item=>shopLink(url)
+      ? item.productUrls.length>0&&item.productUrls.every(approved=>matchesProductUrl(approved,url))
+      : item.productUrls.some(approved=>matchesProductUrl(approved,url)));
   }
   const words = normalizeLabel(query).split(/\s+/).filter(Boolean);
   if (!words.length) return null;

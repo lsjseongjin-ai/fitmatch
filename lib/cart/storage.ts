@@ -1,3 +1,4 @@
+import { publicProductUrl } from "../catalog/public-product-url";
 export const cartKey = "fitmatch:shopping-cart:v1";
 export type CartItem = {
   kind: "approved" | "demo";
@@ -11,11 +12,8 @@ export type CartItem = {
   priceKrw?: number;
 };
 export function safePurchaseUrl(raw: unknown): string | undefined {
-  if (typeof raw !== "string") return;
-  try {
-    const url = new URL(raw);
-    if (url.protocol === "https:" && !url.username && !url.password) return url.href;
-  } catch { /* invalid URL */ }
+  const url=publicProductUrl(raw);
+  return url===raw?url??undefined:undefined;
 }
 export function cartIdentity(item: CartItem) {
   return JSON.stringify([item.kind, item.variantId, item.sizeId]);

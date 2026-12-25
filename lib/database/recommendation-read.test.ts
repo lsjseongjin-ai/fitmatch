@@ -101,3 +101,13 @@ test("database candidates do not invent price, audience or local numeric IDs", (
   assert.equal(candidate.tableVersion, "v1");
   assert.ok(candidate.measurementSetId);
 });
+
+test("canonical shop IDs survive the approved reader without bypassing permission or identity checks",()=>{
+  const canonical="https://www.anais.co.kr/shop/shopdetail.html?branduid=98765432";
+  const rows=rowsForModel().map(row=>({...row,product_url:canonical}));
+  assert.ok(buildPublishedPantsCandidates(rows).length>0);
+  assert.ok(buildPublishedPantsCandidates(rows).every(row=>row.productUrl===canonical));
+  for(const url of [canonical+"&utm_source=private",canonical+"&branduid=2","https://www.anais.co.kr/shop/shopdetail.html","https://example.invalid/denim?idx=1"])
+    assert.deepEqual(buildPublishedPantsCandidates(rows.map(row=>({...row,product_url:url}))),[]);
+  assert.deepEqual(buildPublishedPantsCandidates(rows.map(row=>({...row,reuse_permission:"denied"}))),[]);
+});

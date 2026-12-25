@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
 import { sampleModels } from "../lib/pants/catalog.ts";
+import { verifyApprovedShopLink } from "./verify-consumer-journey.mjs";
 import { verifySellerTable } from "./verify-seller-table.mjs";
 
 const status=JSON.parse(execFileSync("supabase",["status","-o","json"],{encoding:"utf8"}));
@@ -236,7 +237,10 @@ try {
     await device.getByLabel("상품 ID").fill("manual-01");
     await device.getByLabel("브랜드",{exact:true}).fill("Fixture");
     await device.getByLabel("상품명",{exact:true}).fill("Manual test denim");
-    await device.getByLabel("상품 URL (선택)").fill("https://example.invalid/manual-denim");
+    const approvedShopUrl="https://www.anais.co.kr/shop/shopdetail.html?branduid=98765432";
+    await device.getByLabel("상품 URL (선택)").fill(approvedShopUrl+"&utm_source=private-marker");
+    await device.getByLabel("상품 URL (선택)").blur();
+    assert.equal(await device.getByLabel("상품 URL (선택)").inputValue(),approvedShopUrl);
     await verifySellerTable(device);
     await device.getByLabel("사이즈",{exact:true}).fill("27");
     await device.getByLabel("가격 (원)").fill("59000");
@@ -276,10 +280,11 @@ try {
     const publication=new pg.Client({connectionString:dbUrl.href});
     try{
       await publication.connect();
-      const published=await publication.query("select variant_id, size_label, normalized_cm from fitmatch.recommendation_rows where model_name='Manual test denim' and measurement_key='waist_flat_width'");
-      assert.equal(published.rows.length,1);assert.equal(published.rows[0].size_label,"27");assert.equal(Number(published.rows[0].normalized_cm),cm.waist);
+      const published=await publication.query("select variant_id, size_id, product_url, size_label, normalized_cm from fitmatch.recommendation_rows where model_name='Manual test denim' and measurement_key='waist_flat_width'");
+      assert.equal(published.rows.length,1);assert.equal(published.rows[0].size_label,"27");assert.equal(Number(published.rows[0].normalized_cm),cm.waist);assert.equal(published.rows[0].product_url,approvedShopUrl);
       const response=await fetch(origin+"/api/recommendations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mode:"size_check",variantId:published.rows[0].variant_id,measurementsCm:cm})});
       assert.equal(response.status,200);assert.ok((await response.text()).includes("Manual test denim"));
+      await verifyApprovedShopLink({browser,baseUrl:origin,variantId:published.rows[0].variant_id,sizeId:published.rows[0].size_id,waist:cm.waist,desktop:approvedShopUrl,mobile:"https://anais.co.kr/m/product.html?branduid=98765432",productName:"Manual test denim"});
     }finally{await publication.end();}
     // Seller and reviewer controls affect the same public read snapshot.
     const managedDb=new pg.Client({connectionString:dbUrl.href});

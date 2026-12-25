@@ -1,6 +1,7 @@
 import { parseCsv } from "../seller-import/csv";
 import { audiences, pantsTypes, type Audience, type PantsType } from "../pants/attributes";
 import type { PantsOption } from "../pants/catalog";
+import { publicProductUrl } from "../catalog/public-product-url";
 import { normalizeLabel } from "../catalog/labels";
 
 export const feedHeaders = ["seller_id", "product_id", "brand", "product_name", "audience", "pants_type", "size", "price_krw", "waist_cm", "hip_cm", "thigh_cm", "rise_cm", "hem_cm", "length_cm"] as const;
@@ -15,7 +16,7 @@ const idPattern = /^[a-zA-Z0-9_-]{1,64}$/;
 const decimal = /^\d+(?:\.\d+)?$/;
 const keyFor = (seller: string, product: string) => `seller:${seller}:${product}`;
 
-export function parseSellerFeed(text: string, dataKind: SellerDataKind): FeedResult {
+export function parseSellerFeed(text: string, dataKind: SellerDataKind, publicOnly=false): FeedResult {
   if (new TextEncoder().encode(text).length > feedMaxBytes) return { ok: false, errors: ["파일 크기는 1MB 이하여야 합니다."] };
   const parsed = parseCsv(text.replace(/^\uFEFF/, ""), 1001);
   if (!parsed.ok) return { ok: false, errors: [`${parsed.line}행: CSV 형식 또는 행 수 오류 (${parsed.code})`] };
@@ -31,7 +32,7 @@ export function parseSellerFeed(text: string, dataKind: SellerDataKind): FeedRes
     const [sellerId, productId, brand, name, audience, pantsType, sizeLabel, priceText, ...rest] = row.fields.map((v) => v.trim());
     const measurements = rest.slice(0, 6);
     let productUrl: string | undefined;
-    if (hasUrl && rest[6]) { try { const url = new URL(rest[6]); if(url.protocol !== "https:" || url.username || url.password) throw new Error(); url.hash = ""; productUrl = url.href; } catch { bad(row.line, "상품 URL은 올바른 HTTPS 주소여야 합니다."); continue; } }
+    if (hasUrl && rest[6]) { try { if(publicOnly && publicProductUrl(rest[6])!==rest[6])throw new Error(); const url = new URL(rest[6]); if(url.protocol !== "https:" || url.username || url.password) throw new Error(); url.hash = ""; productUrl = url.href; } catch { bad(row.line, "상품 URL은 올바른 HTTPS 주소여야 합니다."); continue; } }
     if (!idPattern.test(sellerId) || !idPattern.test(productId) || !brand || brand.length > 120 || !name || name.length > 200 || !sizeLabel || sizeLabel.length > 50) { bad(row.line, "판매자·상품 ID 또는 필수 상품 정보가 올바르지 않습니다."); continue; }
     if (!Object.hasOwn(audiences, audience) || !Object.hasOwn(pantsTypes, pantsType)) { bad(row.line, "대상 또는 바지 종류가 표준 분류와 다릅니다."); continue; }
     const price = Number(priceText);

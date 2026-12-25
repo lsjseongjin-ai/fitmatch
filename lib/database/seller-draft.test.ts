@@ -66,3 +66,16 @@ test("preview rejects out-of-scope feed size and product metadata", () => {
   const sizes = Array.from({ length: 101 }, (_, i) => row.replace(",S,", ",Size" + i + ","));
   assert.equal(previewSellerDraft(csv(...sizes), "shop-a").ok, false);
 });
+
+test("seller preview preserves canonical shop IDs and rejects tracking, missing or ambiguous IDs",()=>{
+  const header=feedHeaders.join(",")+",product_url";
+  const desktop="https://www.anais.co.kr/shop/shopdetail.html?branduid=98765432";
+  const morvern="https://www.morvern.co.kr/shop_view/?idx=98765432";
+  for(const url of [desktop,morvern]){
+    const result=previewSellerDraft(header+"\n"+row+","+url,"shop-a");
+    assert.ok(result.ok);
+    assert.equal(result.products[0].product_url,url);
+  }
+  for(const url of [desktop+"&utm_source=secret",desktop+"&branduid=2",desktop+"#fragment",morvern.split("?")[0],morvern+"&option=S"])
+    assert.equal(previewSellerDraft(header+"\n"+row+","+url,"shop-a").ok,false,url);
+});

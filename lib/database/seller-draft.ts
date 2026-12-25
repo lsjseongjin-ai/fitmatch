@@ -1,6 +1,6 @@
 import { parseSellerFeed } from "../seller-catalog/feed";
 import { normalizeLabel } from "../catalog/labels";
-import { parsePilotQuery } from "../fit-intake/lookup-pilot";
+import { publicProductUrl } from "../catalog/public-product-url";
 import { productMeasurementKeys, type MeasurementKey } from "../product-storage";
 
 export type DraftSize = Readonly<{
@@ -27,7 +27,7 @@ const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
  */
 export function previewSellerDraft(csv: string, expectedFeedKey: string): SellerDraftPreview {
   if (!idPattern.test(expectedFeedKey)) return { ok: false, errors: ["승인된 판매자 피드 식별자가 필요합니다."] };
-  const parsed = parseSellerFeed(csv, "seller_provided");
+  const parsed = parseSellerFeed(csv, "seller_provided", true);
   if (!parsed.ok) return parsed;
   if (parsed.models.length > 200) return { ok: false, errors: ["한 번에 최대 200개 상품을 가져올 수 있습니다."] };
   if (parsed.models.some((model) => model.sellerId !== expectedFeedKey))
@@ -37,12 +37,8 @@ export function previewSellerDraft(csv: string, expectedFeedKey: string): Seller
   for (const model of parsed.models) {
     if ([model.brand, model.name].some(hasControl) || model.options.length > 100)
       return { ok: false, errors: ["상품 정보 또는 사이즈 개수(최대 100개)를 확인해 주세요."] };
-    if (model.productUrl) {
-      const url = parsePilotQuery(model.productUrl);
-      if (url?.kind !== "url" || url.url !== model.productUrl || new URL(url.url).search ||
-          model.productUrl.length > 1000 || /[?@#]/.test(model.productUrl))
-        return { ok: false, errors: ["상품 URL에 인증 정보나 검색 매개변수가 포함되어 있거나 올바르지 않습니다."] };
-    }
+    if(model.productUrl&&publicProductUrl(model.productUrl)!==model.productUrl)
+      return {ok:false,errors:["상품 URL은 공개 HTTPS 주소 또는 지원 쇼핑몰의 상품 번호만 포함한 주소여야 합니다."]};
     if (model.options.some((option) => !option.sizeLabel || hasControl(option.sizeLabel)))
       return { ok: false, errors: ["사이즈 표기를 확인해 주세요."] };
     const sizes = model.options.map((option) => ({

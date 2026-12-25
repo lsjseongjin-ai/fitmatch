@@ -3,7 +3,7 @@
 import { normalizeMeasurementToCm } from "../measurements/input";
 import { searchProducts, type SearchInputs } from "../product-search";
 import { productMeasurementKeys, type MeasurementKey } from "../product-storage";
-import { parsePilotQuery } from "../fit-intake/lookup-pilot";
+import { publicProductUrl } from "../catalog/public-product-url";
 
 export type RecommendationRow = Readonly<{
   product_id: string; variant_id: string; size_id: string;
@@ -53,8 +53,7 @@ function positive(value: string | number): number | undefined {
 function readSize(rows: readonly RecommendationRow[]): PublishedPantsCandidate | null {
   const first = rows[0];
   if (!first || !allowed(first)) return null;
-  const url = parsePilotQuery(first.product_url);
-  if (url?.kind !== "url" || url.url !== first.product_url || new URL(url.url).search) return null;
+  if(publicProductUrl(first.product_url)!==first.product_url)return null;
   const rawPrice=first.price_krw;
   const stock=first.stock_status;
   if(rawPrice!=null && ((typeof rawPrice!=="number"&&typeof rawPrice!=="string")||typeof rawPrice==="string"&&!/^\d+$/.test(rawPrice)||!Number.isSafeInteger(Number(rawPrice))||Number(rawPrice)<0))return null;

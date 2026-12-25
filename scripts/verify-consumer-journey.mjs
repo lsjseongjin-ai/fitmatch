@@ -257,3 +257,36 @@ export async function verifyShopLink({browser,baseUrl}){
     console.log("PASS shop ID, manual table, duplicate guard, mobile reuse, distinct shop and privacy");
   }finally{await page.close();}
 }
+
+export async function verifyApprovedShopLink({browser,baseUrl,variantId,sizeId,waist,desktop,mobile,productName}){
+  const page=await browser.newPage({viewport:{width:390,height:844}});
+  page.setDefaultTimeout(15000);
+  const requests=[];
+  page.on("request",r=>{if(r.method()==="POST")requests.push(r.postData()??"");});
+  try{
+    await page.goto(baseUrl+"/my-fit/import",{waitUntil:"networkidle"});
+    const query=page.getByLabel("브랜드·상품명 또는 상품 URL",{exact:true});
+    const find=page.getByRole("button",{name:"상품 찾기",exact:true});
+    await query.fill(mobile+"&utm_source=private-marker#size");
+    await find.click();
+    await page.getByLabel("구매 사이즈").selectOption(sizeId);
+    await page.getByText(waist+" cm",{exact:true}).first().waitFor();
+    assert.equal(await page.getByRole("link",{name:"상품 정보 확인 ↗"}).getAttribute("href"),desktop);
+    await page.getByRole("button",{name:"이 옷이 잘 맞아요 · 옷장에 저장"}).click();
+    await page.getByText(/이 브라우저의 옷장에 추가했어요/).waitFor();
+    const stored=await page.evaluate(()=>JSON.parse(localStorage.getItem("fitmatch-confirmed-references:v1")));
+    assert.equal(stored.length,1);assert.equal(stored[0].sourceUrl,desktop);assert.equal(stored[0].variantId,variantId);
+    assert.equal(stored[0].source,"url");assert.equal(stored[0].measurementsCm.waist,waist);
+    await query.fill(mobile+"&branduid=2");await find.click();
+    await page.getByText(/상품 번호를 하나만/).waitFor();
+    assert.equal(await page.getByLabel("구매 사이즈").count(),0);
+    await page.goto(baseUrl+"/size-check",{waitUntil:"networkidle"});
+    await page.getByLabel("브랜드·상품명 또는 등록된 상품 URL").fill(mobile+"&utm_source=private-marker");
+    await page.getByRole("button",{name:"검색",exact:true}).click();
+    await page.getByRole("heading",{name:"검색 결과 1개"}).waitFor();
+    await page.getByRole("button",{name:new RegExp(productName)}).waitFor();
+    assert.ok(!requests.some(r=>r.includes("private-marker")||r.includes("branduid")));
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth),false);
+    console.log("PASS approved shop ID mobile lookup, exact selected size, wardrobe persistence, size check, no pasted query transmission");
+  }finally{await page.close();}
+}

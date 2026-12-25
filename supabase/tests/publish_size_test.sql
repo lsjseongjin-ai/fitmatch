@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = pg_catalog, public, extensions;
-select plan(39);
+select plan(42);
 insert into fitmatch.brands(id,name) values ('44000000-0000-0000-0000-000000000001','Fixture brand');
 insert into fitmatch.products(id,brand_id,category,model_name) values
  ('44100000-0000-0000-0000-000000000001','44000000-0000-0000-0000-000000000001','pants','Fixture denim');
@@ -52,12 +52,17 @@ select throws_ok($$select fitmatch.publish_size(current_setting('fitmatch_test.o
 select throws_ok($$select fitmatch.publish_size(current_setting('fitmatch_test.other')::uuid,current_setting('fitmatch_test.v3')::uuid,null,'fixture',true)$$,'22023',null,'missing six measurements blocks publication');
 update fitmatch.measurement_sets set product_url='https://example.invalid/denim?token=private' where id='66000000-0000-0000-0000-000000000001';
 select throws_ok($$select fitmatch.publish_size(current_setting('fitmatch_test.size')::uuid,current_setting('fitmatch_test.v1')::uuid,null,'fixture',true)$$,'22023','invalid public product URL','URL with private queries rejected');
-update fitmatch.measurement_sets set product_url='https://example.invalid/denim' where id='66000000-0000-0000-0000-000000000001';
+update fitmatch.measurement_sets set product_url='https://www.morvern.co.kr/shop_view/?idx=98765432&idx=2' where id='66000000-0000-0000-0000-000000000001';
+select throws_ok($$select fitmatch.publish_size(current_setting('fitmatch_test.size')::uuid,current_setting('fitmatch_test.v1')::uuid,null,'fixture',true)$$,'22023','invalid public product URL','duplicate Morvern ID rejected at publication');
+update fitmatch.measurement_sets set product_url='https://www.morvern.co.kr/shop_view/' where id='66000000-0000-0000-0000-000000000001';
+select throws_ok($$select fitmatch.publish_size(current_setting('fitmatch_test.size')::uuid,current_setting('fitmatch_test.v1')::uuid,null,'fixture',true)$$,'22023','invalid public product URL','missing Morvern ID rejected at publication');
+update fitmatch.measurement_sets set product_url='https://www.morvern.co.kr/shop_view/?idx=98765432' where id='66000000-0000-0000-0000-000000000001';
 update fitmatch.sources set display_permission='denied' where id='55000000-0000-0000-0000-000000000001';
 select throws_ok($$select fitmatch.publish_size(current_setting('fitmatch_test.size')::uuid,current_setting('fitmatch_test.v1')::uuid,null,'fixture',true)$$,'42501',null,'display permission required');
 update fitmatch.sources set display_permission='allowed' where id='55000000-0000-0000-0000-000000000001';
 select is(fitmatch.publish_size(current_setting('fitmatch_test.size')::uuid,current_setting('fitmatch_test.v1')::uuid,null,'fixture',true),'published','complete verified size published');
 select is((select count(*)::int from fitmatch.recommendation_rows),6,'all six measurements visible');
+select is((select distinct product_url from fitmatch.recommendation_rows),'https://www.morvern.co.kr/shop_view/?idx=98765432','Morvern product number preserved');
 select throws_ok($$select * from fitmatch.read_recommendation_rows(null)$$,'42501',null,'service role not granted reader RPC');
 reset role;
 set local role authenticated;

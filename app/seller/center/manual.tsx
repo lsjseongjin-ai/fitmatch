@@ -6,6 +6,7 @@ import { productMeasurementKeys } from "../../../lib/product-storage";
 import { sellerCsvHeader, sellerCsvRow } from "../../../lib/database/seller-center";
 
 import { blankSellerRow as blank, sellerTableRows, applyCommonPrice } from "../../../lib/database/seller-table";
+import { shopLink } from "../../../lib/fit-intake/shop-link";
 import { tableExample } from "../../../lib/fit-intake/table";
 export const measurementLabels={waist:"허리 단면",hip:"엉덩이 단면",thigh:"허벅지 단면",rise:"밑위",hem:"밑단 단면",length:"총장"};
 const field="w-full min-w-0 rounded-lg border border-gray-300 px-3 py-2";
@@ -49,7 +50,7 @@ export default function ManualProduct({feedKey,disabled,onPreview,onEdit}:{feedK
         <label className="text-sm sm:col-span-2">상품명<input name="name" className={field} required maxLength={200}/></label>
         <label className="text-sm">대상<select name="audience" className={field}>{Object.entries(audiences).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
         <label className="text-sm">바지 종류<select name="pants" className={field}>{Object.entries(pantsTypes).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
-        <label className="text-sm sm:col-span-2">상품 URL (선택)<input type="url" name="url" className={field} maxLength={1000} placeholder="https://..."/></label>
+        <label className="text-sm sm:col-span-2">상품 URL (선택)<input type="url" name="url" className={field} maxLength={1000} placeholder="https://..." onBlur={e=>{const clean=shopLink(e.target.value)?.url;if(clean&&clean!==e.target.value){e.target.value=clean;onEdit();}}}/></label>
       </div>
       <details className="space-y-3 rounded-lg border border-gray-200 p-3">
         <summary className="cursor-pointer text-sm font-bold">사이즈표 붙여넣기</summary>

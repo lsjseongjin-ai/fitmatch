@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = pg_catalog, public, extensions;
-select plan(49);
+select plan(54);
 insert into auth.users(id,email) values
  ('14000000-0000-0000-0000-000000000001','review-seller@example.invalid'),
  ('14000000-0000-0000-0000-000000000002','review-admin@example.invalid'),
@@ -12,9 +12,13 @@ insert into fitmatch.seller_memberships values
  ('24000000-0000-0000-0000-000000000001','14000000-0000-0000-0000-000000000003','viewer');
 insert into fitmatch.catalog_reviewers values
  ('14000000-0000-0000-0000-000000000002'),('14000000-0000-0000-0000-000000000001');
-set local fitmatch_test.review_feed='[{"product_id":"one","brand":"Review Fixture","name":"Review Denim","audience":"women","pants_type":"denim","product_url":"https://example.invalid/review","sizes":[{"size_label":"27","price_krw":59000,"measurements":{"waist":35,"hip":46,"thigh":29,"rise":29,"hem":21,"length":99}},{"size_label":"29","price_krw":59000,"measurements":{"waist":38,"hip":49,"thigh":30,"rise":30,"hem":22,"length":101}}]}]';
+set local fitmatch_test.review_feed='[{"product_id":"one","brand":"Review Fixture","name":"Review Denim","audience":"women","pants_type":"denim","product_url":"https://www.anais.co.kr/shop/shopdetail.html?branduid=98765432","sizes":[{"size_label":"27","price_krw":59000,"measurements":{"waist":35,"hip":46,"thigh":29,"rise":29,"hem":21,"length":99}},{"size_label":"29","price_krw":59000,"measurements":{"waist":38,"hip":49,"thigh":30,"rise":30,"hem":22,"length":101}}]}]';
 set local role authenticated;
 set local request.jwt.claim.sub='14000000-0000-0000-0000-000000000001';
+select throws_ok($$select * from public.fitmatch_submit_seller_draft('24000000-0000-0000-0000-000000000001','review-a',jsonb_set(current_setting('fitmatch_test.review_feed')::jsonb,'{0,product_url}','"https://www.anais.co.kr/shop/shopdetail.html?branduid=98765432&branduid=2"'),true)$$,'22023',null,'duplicate product number rejected');
+select throws_ok($$select * from public.fitmatch_submit_seller_draft('24000000-0000-0000-0000-000000000001','review-a',jsonb_set(current_setting('fitmatch_test.review_feed')::jsonb,'{0,product_url}','"https://www.morvern.co.kr/shop_view/"'),true)$$,'22023',null,'missing product number rejected');
+select throws_ok($$select * from public.fitmatch_submit_seller_draft('24000000-0000-0000-0000-000000000001','review-a',jsonb_set(current_setting('fitmatch_test.review_feed')::jsonb,'{0,product_url}','"https://www.anais.co.kr/shop/shopdetail.html?branduid=98765432&utm_source=private"'),true)$$,'22023',null,'tracking query rejected');
+select throws_ok($$select * from public.fitmatch_submit_seller_draft('24000000-0000-0000-0000-000000000001','review-a',jsonb_set(current_setting('fitmatch_test.review_feed')::jsonb,'{0,product_url}','"https://example.invalid/item?idx=123"'),true)$$,'22023',null,'arbitrary product query rejected');
 select set_config('fitmatch_test.review_draft',(select draft_id::text from public.fitmatch_submit_seller_draft('24000000-0000-0000-0000-000000000001','review-a',current_setting('fitmatch_test.review_feed')::jsonb,true)),true);
 select is((select review_state from public.fitmatch_list_seller_drafts('24000000-0000-0000-0000-000000000001',0)),'draft','private draft initially');
 select throws_ok($$select public.fitmatch_request_seller_review('24000000-0000-0000-0000-000000000001',current_setting('fitmatch_test.review_draft')::uuid,'request',false)$$,'22023',null,'request consent required');
@@ -34,6 +38,7 @@ select is(public.fitmatch_decide_seller_review(current_setting('fitmatch_test.re
 select is(public.fitmatch_decide_seller_review(current_setting('fitmatch_test.review_draft')::uuid,'publish','checked','synthetic permission',true),'conflict','repeat decision blocked');
 reset role;
 select is((select count(*)::int from fitmatch.recommendation_rows where model_name='Review Denim'),12,'two sizes six measurements each');
+select is((select distinct product_url from fitmatch.recommendation_rows where model_name='Review Denim'),'https://www.anais.co.kr/shop/shopdetail.html?branduid=98765432','approved URL retains product number');
 select set_config('fitmatch_test.review_variant',(select variant_id::text from fitmatch.seller_catalog_links),true);
 select set_config('fitmatch_test.managed_product',(select product_id::text from fitmatch.seller_catalog_links),true);
 select set_config('fitmatch_test.managed_size',(select sz.id::text from fitmatch.product_sizes sz where sz.size_label='27'),true);

@@ -31,3 +31,12 @@ test("storage failure does not overwrite unreadable data or report success",()=>
   updateCart(storage,items=>addCartItem(items,product));
   assert.equal(readCart(data.get(cartKey)??null)[0].sizeLabel,"27");
 });
+
+test("cart keeps canonical shop ID and strips unsafe links without losing saved option",()=>{
+  const url="https://www.morvern.co.kr/shop_view/?idx=98765432";
+  assert.equal(addCartItem([],{...product,url})[0].url,url);
+  for(const invalid of [url+"&token=secret",url+"&idx=1","https://www.morvern.co.kr/shop_view/"]){
+    const saved=addCartItem([],{...product,url:invalid})[0];
+    assert.equal(saved.url,undefined);assert.equal(saved.sizeId,product.sizeId);
+  }
+});

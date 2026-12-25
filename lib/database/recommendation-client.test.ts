@@ -74,3 +74,28 @@ test("reference sends public IDs only and validates identity, measurements and U
   assert.equal((await fetchReferenceSize(variant,id)).status,"error");
   assert.equal(mock.mock.callCount(),count);
 });
+
+test("approved shop links match desktop/mobile aliases but never other shop IDs or mixed variants",async t=>{
+  const desktop="https://www.anais.co.kr/shop/shopdetail.html?branduid=98765432";
+  const mobile="https://anais.co.kr/m/product.html?branduid=98765432";
+  const other="https://www.morvern.co.kr/shop_view/?idx=98765432";
+  const approved={...variant,productUrls:[desktop,mobile]};
+  const ambiguous={...variant,productUrls:[desktop,other]};
+  assert.deepEqual(matchServerCatalog([approved,ambiguous],mobile+"&utm_source=private#size"),[approved]);
+  assert.deepEqual(matchServerCatalog([approved],other),[]);
+  assert.deepEqual(matchServerCatalog([approved],mobile+"1"),[]);
+  assert.equal(matchServerCatalog([approved],mobile+"&color=blue"),null);
+  const mock=t.mock.method(globalThis,"fetch",async (_path:string,init:RequestInit)=>{
+    const payload=JSON.parse(String(init.body));
+    if(payload.mode==="catalog"){
+      assert.deepEqual(payload,{mode:"catalog"});
+      return json({status:"success",mode:"catalog",variants:[approved]});
+    }
+    assert.deepEqual(payload,{mode:"reference",variantId:id,sizeId});
+    return json({status:"success",mode:"reference",product:{...product,productUrl:desktop}});
+  });
+  assert.equal((await fetchServerCatalog()).status,"success");
+  assert.equal((await fetchReferenceSize(approved,sizeId)).status,"success");
+  mock.mock.mockImplementation(async()=>json({status:"success",mode:"reference",product:{...product,productUrl:desktop+"&utm_source=secret"}}));
+  assert.equal((await fetchReferenceSize(approved,sizeId)).status,"error");
+});
